@@ -18,6 +18,7 @@
     "seed:dev": "npm run seed:dev -w @utilitytech/api",
     "create-admin": "npm run create-admin -w @utilitytech/api",
     "load-data": "npm run load-data -w @utilitytech/api --",
+    "reset-password": "npm run -s reset-password -w @utilitytech/api",
     "move-online": "npm run move-online -w @utilitytech/api",
     "build": "npm run build -w @utilitytech/api && npm run build -w @utilitytech/web",
     "typecheck": "npm run typecheck -w @utilitytech/api && npm run typecheck -w @utilitytech/web",

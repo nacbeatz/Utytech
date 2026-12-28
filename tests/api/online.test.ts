@@ -4,6 +4,8 @@ import path from "node:path";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resetPassword } from "../../apps/api/src/services/auth.ts";
+import { databaseAddress } from "../../apps/api/src/services/address.ts";
 import { databaseStore } from "../../apps/api/src/services/files.ts";
 import { moveData } from "../../apps/api/src/services/move.ts";
 import { importFile, PASSWORD, signIn, start } from "./harness.ts";
@@ -45,5 +47,23 @@ describe("moving the data online", () => {
     const from = mongoose.connection.db!, target = to("broken"); await expect(moveData(from, target, { names: [file], read: async () => { throw new Error("disk"); } }, who)).rejects.toThrow("disk");
     for (const n of await target.listCollections().toArray()) expect(await target.collection(n.name).countDocuments(), n.name).toBe(0);
     await expect(moveData(from, to("other"), files, { username: "engineer", newUsername: "chief" })).rejects.toThrow(/no active administrator/);
+  });
+});
+describe("resetting a password from a terminal", () => {
+  it("understands an address however it was pasted, and refuses anything else", () => {
+    const u = "mongodb+srv://app:x@host.example/utilitytech?retryWrites=true&w=majority";
+    for (const p of [u, ` ${u}\n`, u + u, `"${u}"`, `MONGODB_URI=${u}`]) expect(databaseAddress(p)).toBe(u);
+    for (const p of ["", "hello", "https://x.example/y", "mongodb+srv://app:x@host.example/", "mongodb+srv://app:x@host.example", `${u}mongodb://other.example/z`]) expect(databaseAddress(p)).toBeNull();
+  });
+  it("replaces the password, ends sessions, unlocks the account and is logged", async () => {
+    const old = await signIn(ctx.app, "electrician"), cookie = old.headers["set-cookie"]![0]!.split(";")[0]!, me = () => request(ctx.app).get("/api/auth/me").set("Cookie", cookie), next = "Brand-New-Horse-77";
+    expect((await me()).status).toBe(200); for (let i = 0; i < 5; i++) await signIn(ctx.app, "electrician", "wrong"); expect((await signIn(ctx.app, "electrician")).status).toBe(401);
+    await resetPassword("electrician", next); expect((await me()).status).toBe(401); expect((await signIn(ctx.app, "electrician")).status).toBe(401); expect((await signIn(ctx.app, "electrician", next)).status).toBe(200);
+    const log = await mongoose.connection.db!.collection("auditLogs").find({ action: "user.password_reset_terminal" }).toArray(); expect(log).toHaveLength(1); expect(JSON.stringify(log)).not.toContain(next);
+  });
+  it("refuses weak passwords, unknown and disabled accounts", async () => {
+    await expect(resetPassword("engineer", "short")).rejects.toThrow(); await expect(resetPassword("nobody-here", "Brand-New-Horse-77")).rejects.toMatchObject({ status: 404 });
+    await mongoose.connection.db!.collection("users").updateOne({ username: "viewer" }, { $set: { active: false } }); await expect(resetPassword("viewer", "Brand-New-Horse-77")).rejects.toMatchObject({ status: 404 });
+    expect((await signIn(ctx.app, "engineer")).status).toBe(200);
   });
 });

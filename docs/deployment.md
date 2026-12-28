@@ -17,6 +17,8 @@ One service delivers the pages and the API. Uploaded files are kept in the datab
 
 After the first sign-in, look in the change log at the address recorded with it. If everyone shows the same address, the login limit per address counts all visitors together; the limit per account works in any case. Raise `TRUST_PROXY_HOPS` only when Render's proxies are known, because a value that is too high lets a visitor invent an address.
 
+**Forgotten administrator password:** run `npm run reset-password` on a computer that Atlas lets in. It asks for the database address and the new password, hidden, and stores neither.
+
 With an own domain, set `APP_ORIGIN` to it, for example `https://utilitytech.example.com`. Every push to `main` on GitHub is deployed.
 
 The free Render plan sleeps when nobody uses the app, and the next visitor waits while it starts. The free Atlas cluster has no backups: make them yourself, `mongodump --uri "..." --archive=utilitytech.archive.gz --gzip` holds the records and the files.

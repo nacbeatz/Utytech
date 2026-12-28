@@ -1,6 +1,8 @@
 import argon2 from "argon2";
 import { User } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
+import { audit } from "./audit.ts";
+import { passwordSchema, usernameSchema } from "@utilitytech/shared/schemas";
 import type { Role } from "@utilitytech/shared/types";
 
 export const hashPassword = (p: string) => argon2.hash(p, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
@@ -26,6 +28,14 @@ export async function setPassword(userId: string, password: string) {
   const user = await User.findByIdAndUpdate(userId, { passwordHash: await hashPassword(password), $inc: { tokenVersion: 1 }, failedLogins: 0, lockedUntil: null }, { returnDocument: "after" });
   if (!user) throw notFound("User");
   return user;
+}
+/** For someone at a terminal who holds the database address. Ends every session of the account and leaves a line in the change log. */
+export async function resetPassword(username: string, password: string) {
+  const name = usernameSchema.parse(username), next = passwordSchema.parse(password);
+  const user = await User.findOne({ username: name, active: true }).lean();
+  if (!user) throw notFound(`An active account "${name}"`);
+  await setPassword(String(user._id), next);
+  await audit(null, { action: "user.password_reset_terminal", entity: "user", entityId: user._id });
 }
 export async function createUser(u: { username: string; name: string; role: Role; password: string }) {
   const user = await User.create({ username: u.username, name: u.name, role: u.role, passwordHash: await hashPassword(u.password) });
