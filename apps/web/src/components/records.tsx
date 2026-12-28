@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { ArrowRight, BadgeCheck, FileSpreadsheet, MapPin } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin } from "lucide-react";
 import { Link } from "react-router";
 import type { Provenance } from "@utilitytech/shared/types";
 import { patch, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
@@ -66,19 +66,50 @@ export function TestSummary({ test }: { test: Test | null }) {
   return <span>{test.recordedResult === "NOT_APPLICABLE" ? "Not applicable" : test.recordedResult ?? "Result unclear"}{v ? ` · ${v}` : ""} <span className="text-muted">recorded {date(test.testDate) ?? "without a valid date"}</span></span>;
 }
 
-export function CircuitRoute({ c }: { c: Circuit }) {
+const ends = (c: Circuit) => {
   const panel = c.source ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.source.equipmentId, "electrical")}>{c.source.equipmentId}</Link> : <span>Unknown</span>;
   const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span>;
-  const inward = c.assumedSupply || c.incomerRow;
+  return c.assumedSupply || c.incomerRow ? { from: other, to: panel } : { from: panel, to: other };
+};
+const SupplyBadges = ({ c }: { c: Circuit }) => <>
+  {c.assumedSupply && c.verificationStatus !== "verified" && <Badge tone="warn">Supply not verified</Badge>}
+  {c.documentedSupply && c.verificationStatus !== "verified" && <Badge tone="warn">{c.supplyBasis === "site_owner" ? "From site owner, not verified" : "Documented, not verified"}</Badge>}
+  {c.standby && <Badge>Standby supply</Badge>}
+</>;
+export function CircuitRoute({ c }: { c: Circuit }) {
+  const { from, to } = ends(c);
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {inward ? other : panel}
+      {from}
       <ArrowRight aria-hidden className="size-4 shrink-0 text-muted" />
-      {inward ? panel : other}
-      {c.assumedSupply && c.verificationStatus !== "verified" && <Badge tone="warn">Supply not verified</Badge>}
-      {c.documentedSupply && c.verificationStatus !== "verified" && <Badge tone="warn">{c.supplyBasis === "site_owner" ? "From site owner, not verified" : "Documented, not verified"}</Badge>}
-      {c.standby && <Badge>Standby supply</Badge>}
+      {to}
+      <SupplyBadges c={c} />
     </span>
+  );
+}
+
+const noted = (raw: unknown) => raw === null || raw === undefined || raw === "" ? null : `noted as “${String(raw)}”`;
+/** One line in a panel's list: the feeder and the equipment at the other end. The rest opens below it. Warnings stay in sight. */
+export function CircuitLine({ c, end, onOpen }: { c: Circuit; end: "from" | "to"; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false), id = useId(), t = c.latestTest, line = c.feederReference ?? "No reference";
+  return (
+    <li className="py-1.5">
+      <div className="flex items-center gap-2">
+        <div className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[9rem_1fr] sm:items-center">
+          <button className="id min-h-9 text-left text-accent hover:underline" onClick={() => onOpen(c._id)}>{line}</button>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">{ends(c)[end]}{end === "from" ? <SupplyBadges c={c} /> : c.standby && <Badge>Standby supply</Badge>}{t?.recordedResult === "NOK" && <Badge tone="warn">Last test NOK</Badge>}</span>
+        </div>
+        <button type="button" aria-expanded={open} aria-controls={id} aria-label={`Details of ${line}`} onClick={() => setOpen(!open)} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-raised hover:text-text"><span aria-hidden className="hidden sm:inline">Details</span><ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} /></button>
+      </div>
+      <div id={id} hidden={!open} className="mb-2 mt-1 rounded-md bg-raised/50 p-3 text-sm">{open && <Facts>
+        <Fact label="Cable" value={cableText(c.cable) ?? noted(c.cable?.rawSize)} />
+        <Fact label="Rated current" value={c.protection?.ratedCurrentA ? `${c.protection.ratedCurrentA} A` : noted(c.protection?.provenance.ratedCurrentA?.raw)} />
+        <Fact label="Insulation test" value={t ? t.recordedResult === "NOT_APPLICABLE" ? "Not applicable" : t.recordedResult ?? "Result unclear" : null} missing="No test recorded" />
+        <Fact label="Measurement" value={t && (testValue(t) ?? noted(t.rawValue))} />
+        <Fact label="Test date" value={t && date(t.testDate)} missing={t ? "Without a valid date" : "Not recorded"} />
+        <Fact label="Row in the source file" value={c.sourceRecord && <SourceTag source={c.sourceRecord} />} />
+      </Facts>}</div>
+    </li>
   );
 }
 

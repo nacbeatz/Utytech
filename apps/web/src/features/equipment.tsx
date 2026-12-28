@@ -10,7 +10,7 @@ import { api, patch, post, type Circuit, type CircuitFull, type Doc, type Equipm
 import { cableText, date, dateTime, num, rowRef } from "@/services/format.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { Badge, Button, Card, CardTitle, EditButton, Empty, ErrorNote, Field, Input, Loading, More, Notice, openSection, PageTitle, Pager, Select, StatusBadge, Textarea } from "@/components/ui.tsx";
-import { CircuitRow, equipmentUrl, EquipmentRow, Fact, Facts, Flags, locationUrl, SourceTag, TestSummary, VerifyButton } from "@/components/records.tsx";
+import { CircuitLine, CircuitRow, equipmentUrl, EquipmentRow, Fact, Facts, Flags, locationUrl, SourceTag, TestSummary, VerifyButton } from "@/components/records.tsx";
 import { PlaceOptions, useDirections } from "./directions.tsx";
 import { EquipmentDialog, type FormTarget } from "./equipment-form.tsx";
 import { CircuitDrawer } from "./circuit-drawer.tsx";
@@ -90,7 +90,7 @@ function Overview({ e, onCircuit, onEdit }: { e: EquipmentFull; onCircuit: (id: 
         <div className="mt-4 flex flex-wrap gap-1.5">{e.sources.map((s) => <SourceTag key={s._id} source={s} />)}</div>
       </Card>
       <LocationCard key={e.revision} e={e} />
-      <Card><CardTitle>Supplied by</CardTitle>{e.upstream.length ? <ul className="divide-y">{e.upstream.map((c) => <CircuitRow key={c._id} c={c} onOpen={onCircuit} showRoute />)}</ul> : <Empty>No upstream supply is documented. That does not mean there is none.</Empty>}</Card>
+      <Card><CardTitle>Supplied by</CardTitle>{e.upstream.length ? <ul className="divide-y">{e.upstream.map((c) => <CircuitLine key={c._id} c={c} end="from" onOpen={onCircuit} />)}</ul> : <Empty>No upstream supply is documented. That does not mean there is none.</Empty>}</Card>
       <Card><CardTitle>Photographs</CardTitle><Photos id={e._id} /></Card>
     </div>
   );
@@ -105,7 +105,7 @@ function Electrical({ e, onCircuit }: { e: EquipmentFull; onCircuit: (id: string
   return (
     <div className="space-y-4">
       <Card><CardTitle>Network</CardTitle><Network id={e.equipmentId} onEquipment={(l) => go(equipmentUrl(l, "electrical"))} onCircuit={onCircuit} /></Card>
-      <Card><CardTitle>Incoming supply</CardTitle>{e.upstream.length ? <ul className="divide-y">{e.upstream.map((c) => <CircuitRow key={c._id} c={c} onOpen={onCircuit} showRoute />)}</ul> : <Empty>No upstream supply is documented.</Empty>}</Card>
+      <Card><CardTitle>Incoming supply</CardTitle>{e.upstream.length ? <ul className="divide-y">{e.upstream.map((c) => <CircuitLine key={c._id} c={c} end="from" onOpen={onCircuit} />)}</ul> : <Empty>No upstream supply is documented.</Empty>}</Card>
       <OutgoingCircuits id={e.equipmentId} onCircuit={onCircuit} />
     </div>
   );

@@ -108,6 +108,25 @@ for (const width of [320, 1280]) test(`outgoing circuits are on the network page
   await net.getByText("UT-MDP").click(); await expect(page).toHaveURL(/root=UT-MDP/); await expect(list.getByLabel("Filter outgoing circuits")).toHaveValue(""); await expect(list).toContainText("03.LA001");
 });
 
+for (const width of [320, 1280]) test(`circuit lists show the line and the equipment, details open on demand at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/equipment/UT-MDP?tab=electrical");
+  const row = page.getByTestId("outgoing").getByRole("listitem").filter({ hasText: "03.LA001" }), more = row.getByRole("button", { name: "Details of 03.LA001" });
+  await expect(row).toContainText("UT-DPG.3"); await expect(more).toHaveAttribute("aria-expanded", "false"); for (const s of ["mm²", "80 A", "MΩ", "row "]) await expect(row).not.toContainText(s);
+  await more.click(); await expect(more).toHaveAttribute("aria-expanded", "true"); for (const s of ["4 × 35 mm² + 10 mm² PE", "80 A", "OK", ">142 MΩ", "01/09/2026", "row "]) await expect(row).toContainText(s); await noOverflow(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lines-${width}.png`, fullPage: true });
+  await more.press("Enter"); await expect(row).not.toContainText("MΩ");
+  await page.goto("/equipment/UT-DPG.3"); const by = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Details of 03.LA001" }) }); await expect(by).toContainText("UT-MDP"); await expect(by).not.toContainText("mm²");
+  await by.getByRole("button", { name: "Details of 03.LA001" }).click(); await expect(by).toContainText(">142 MΩ"); await noOverflow(page);
+  await by.getByRole("button", { name: "03.LA001", exact: true }).click(); await expect(page.getByRole("dialog").getByRole("heading", { name: "03.LA001" })).toBeVisible();
+});
+
+test("a failed insulation test stays in sight while the details are closed", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "viewer");
+  await page.route(/\/api\/equipment\/UT-MDP\/circuits/, async (r) => { const res = await r.fetch(), body = await res.json(); for (const c of body.items) if (c.latestTest) c.latestTest.recordedResult = "NOK"; await r.fulfill({ response: res, json: body }); });
+  await page.goto("/network?root=UT-MDP"); const row = page.getByTestId("outgoing").getByRole("listitem").filter({ hasText: "03.LA001" });
+  await expect(row.getByText("Last test NOK")).toBeVisible(); await expect(row).not.toContainText("MΩ"); await noOverflow(page);
+});
+
 for (const width of [320, 1280]) test(`a main transformer is drawn before its panel, not verified, at ${width} px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/equipment/TR-DP9.9?tab=electrical");
   const net = page.getByTestId("network"), node = (t: string) => net.locator(".react-flow__node").filter({ hasText: t }), side = width < 600 ? "y" : "x";
