@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
 import { Cable, Circuit, Connection, Document, Equipment, FaultReport, InsulationTest, Location, MaintenanceRecord, ProtectionDevice, Room, SiteSetting, SourceRecord, t } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
-import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
+import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
 import { audit, type Actor } from "./audit.ts";
 
 export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -374,10 +374,12 @@ export async function deleteRoom(id: string, b: z.output<typeof deleteRoomSchema
   });
 }
 
-export async function site() { return { heading: (await SiteSetting.findById("site").lean())?.heading ?? null }; }
+/** A removed reading is stored as null and stays removed. */
+const headingOf = (s: { heading?: unknown } | null) => s ? s.heading ?? null : SITE_HEADING;
+export async function site() { return { heading: headingOf(await SiteSetting.findById("site").lean()) }; }
 export async function patchSite(b: z.output<typeof siteSchema>, who: Actor) {
   const before = await SiteSetting.findOneAndUpdate({ _id: "site" }, { $set: { heading: b.heading, updatedByName: who.name } }, { upsert: true, returnDocument: "before" }).lean();
-  await audit(who, { action: "site.heading", entity: "site", entityId: "site", reason: b.reason, changes: { before: before?.heading ?? null, after: b.heading } });
+  await audit(who, { action: "site.heading", entity: "site", entityId: "site", reason: b.reason, changes: { before: headingOf(before), after: b.heading } });
   return site();
 }
 

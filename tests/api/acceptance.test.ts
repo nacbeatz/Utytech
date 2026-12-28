@@ -249,14 +249,15 @@ describe("technical corrections", () => {
     expect((await place(await get("UT-MDP"), { code: "UTB-Y2-5.5-LVR" }).expect(200)).body.wall).toBeNull(); await place(await get("UT-MDP"), { code: null, description: null, wall: "left" }).expect(400);
     await place(await get("UT-MDP"), { code: b.location.code, description: b.location.description }).expect(200); await send([await get("TR-DP1.1")], null).expect(200); expect(await walls()).toEqual([null, null]);
   });
-  it("the compass stays unknown until an administrator reads it at the round-about", async () => {
-    const admin = ctx.as("administrator"), v = ctx.as("viewer"); expect((await v.get("/site")).body).toEqual({ heading: null });
+  it("the compass follows the site plan until an administrator saves or removes a reading", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"); expect((await v.get("/site")).body).toEqual({ heading: 90 }); expect(WALLS.map((w) => compassPoint(wallBearing(w, 90)))).toEqual(["West", "East", "North", "South"]);
+    await v.patch("/site").send({ heading: 10, reason: "x" }).expect(403); expect((await v.get("/site")).body).toEqual({ heading: 90 });
     for (const heading of [360, -1, 1.5, "90"]) await admin.patch("/site").send({ heading, reason: "x" }).expect(400);
     await admin.patch("/site").send({ heading: 270, reason: "Phone compass" }).expect(200); expect((await v.get("/site")).body).toEqual({ heading: 270 });
-    expect(await AuditLog.findOne({ action: "site.heading" }).lean()).toMatchObject({ changes: { before: null, after: 270 }, reason: "Phone compass" });
+    expect(await AuditLog.findOne({ action: "site.heading" }).lean()).toMatchObject({ changes: { before: 90, after: 270 }, reason: "Phone compass" });
     // Facing west at the round-about: the front wall faces east, the left one south.
     expect(WALLS.map((w) => compassPoint(wallBearing(w, 270)))).toEqual(["East", "West", "South", "North"]); expect(compassPoint(wallBearing("front", 170))).toBe("North");
-    await admin.patch("/site").send({ heading: null, reason: "cleanup" }).expect(200);
+    await admin.patch("/site").send({ heading: null, reason: "cleanup" }).expect(200); expect((await v.get("/site")).body).toEqual({ heading: null });
   });
   it("shows the room and ratings that stand only in a text, without storing them", async () => {
     const admin = ctx.as("administrator"), get = async () => (await ctx.as("viewer").get("/equipment/IN-UP")).body, e = await get(); expect(e.stated).toMatchObject({ place: null, locationNote: null });

@@ -29,7 +29,7 @@ describe("3D model layout", () => {
     // A4 lies behind Utility and touches both furnace buildings.
     for (const c of ["F10", "F20"]) { const a3 = cell(`${c}|A3|0`), a4 = cell(`${c}|A4|0`); expect(a4.z).toBeCloseTo(a3.z); expect(Math.abs(a4.x - a3.x)).toBeCloseTo((a4.w + a3.w) / 2); expect(a4.z + a4.d / 2).toBeLessThan(b("UTB").min[2]); }
     expect(cell("F10|A4|0").x - cell("F20|A4|0").x).toBeCloseTo(cell("F10|A4|0").w); const ground = s.cells.filter((c) => c.building !== "BAH" || c.level === 0); clear(ground.map((c) => ({ ...c, h: 1 })));
-    expect(b("DSB").min[0]).toBeGreaterThan(road.x); expect(b("DSB").min[2]).toBeGreaterThan(b("F10").max[2]); expect(s.unplaced).toEqual(["LPG building"]); expect(b("LPG").min[0]).toBeGreaterThan(s.roundabout!.x); expect(s.conveyor!.from[2]).toBe(b("BAH").min[2]); expect(s.conveyor!.to[2]).toBe(b("UTB").max[2]);
+    expect(b("GUH").max[2]).toBeLessThan(cell("F10|A3|0").z - cell("F10|A3|0").d / 2); expect(b("GUH").max[0]).toBeLessThan(road.x); expect(s.paved[3]!.z).toBeLessThan(b("GUH").min[2]); expect(b("DSB").min[0]).toBeGreaterThan(road.x); expect(b("DSB").min[2]).toBeGreaterThan(b("F10").max[2]); expect(s.unplaced).toEqual(["LPG building"]); expect(b("LPG").min[0]).toBeGreaterThan(s.roundabout!.x); expect(s.conveyor!.from[2]).toBe(b("BAH").min[2]); expect(s.conveyor!.to[2]).toBe(b("UTB").max[2]);
     expect(s.landmarks).toHaveLength(8); clear([...s.landmarks, ...ground].map((r) => ({ ...r, h: 1 })));
   });
   it("keeps items without a known zone off the buildings, and draws no plan for other sites", () => {

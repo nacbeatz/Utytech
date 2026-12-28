@@ -204,6 +204,8 @@ export function parseLocationCode(code: string | null, convention = LOCATION_CON
   return { building: m[1]!, zone, levelM: m[3] === undefined ? null : Number(m[3]), room, buildingName: convention.buildings[m[1]!]!, roomName: room ? convention.rooms[room] ?? null : null, uncertain };
 }
 
+/** Site owner (29/12/2026), from the compass drawn on the site plan: facing the buildings at the round-about is facing east. Used until an administrator saves or removes a reading. */
+export const SITE_HEADING = 90;
 /** Site owner (28/12/2026): zones Y in Utility and A in the furnace buildings, with these levels. Shown even where nothing is recorded yet. */
 export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = {
   UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] },

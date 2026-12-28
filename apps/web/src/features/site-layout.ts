@@ -16,7 +16,7 @@ export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplace
 /**
  * The site plan that the site owner photographed and shared (28/12/2026), straightened. Corners are [left, top, right, bottom] as measured on it: left is the F20 side, right the round-about, top the A3/A4 end, bottom the Batch house.
  * The photo shows no scale. Shapes and proportions follow the plan; metres are an estimate, chosen so that Utility is as wide as before.
- * Read with less certainty: the lines between the Y zones, the far side of F20 (under tape, taken as wide as F10), and the Distribution building and Guard house, whose names cannot be read on the photo (placed from the owner's description).
+ * The owner added (29/12/2026): the Y zones lie between the crosses in the corridor of Utility, the Distribution building is the two houses in the front corner, and the Guard house stands behind the A3/A4 end with the truck parking behind it. That part is off the plan, so its distances are estimates. The far side of F20 is under tape and taken as wide as F10.
  */
 type Corners = [number, number, number, number];
 const METRE = 0.11, ORIGIN = [530, 1135] as const;
@@ -24,15 +24,15 @@ const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corn
 const PLAN: Record<string, Record<string, Corners>> = {
   // A4 is one area on the plan, between the two A3 areas. Each furnace building keeps its own records, so each gets the half on its side.
   F20: hall(154, 478, [478, 594]), F10: hall(710, 1034, [594, 710]),
-  UTB: { Y1: [530, 908, 657, 1135], Y2: [530, 725, 657, 908], Y3: [530, 530, 657, 725], Y4: [530, 340, 657, 530] },
-  BAH: { none: [550, 1475, 627, 1740] }, DSB: { none: [1175, 1400, 1335, 1505] }, GUH: { none: [1140, 222, 1222, 252] },
+  UTB: { Y1: [530, 897, 657, 1135], Y2: [530, 727, 657, 897], Y3: [530, 587, 657, 727], Y4: [530, 340, 657, 587] },
+  BAH: { none: [550, 1475, 627, 1740] }, DSB: { none: [1175, 1400, 1335, 1505] }, GUH: { none: [940, -70, 1034, -10] },
 };
 /** On the plan, but without equipment in the documents. */
 const LANDMARKS: [string, string, Corners][] = [["FS2", "Filtration systems 2", [180, 1135, 340, 1395]], ["FS1", "Filtration systems 1", [852, 1135, 1040, 1390]], ["CT2", "Cullet tower 2", [410, 1135, 460, 1315]], ["CT1", "Cullet tower 1", [730, 1135, 778, 1310]], ["CS2", "Cullet storage area 2", [154, 1500, 305, 1755]], ["CS1", "Cullet storage area 1", [875, 1485, 1030, 1795]], ["UG", "Underground gallery", [460, 1325, 527, 1505]], ["UG", "Underground gallery", [660, 1320, 724, 1500]]];
 /** The passages between the halls, the one to the Batch house and the wide end of the Batch house. */
 const LINKS: Corners[] = [[478, 435, 530, 465], [657, 435, 710, 465], [478, 683, 530, 718], [657, 683, 710, 718], [478, 880, 530, 910], [657, 880, 710, 910], [578, 1135, 607, 1475], [457, 1740, 720, 1795]];
-/** The road along F10, the way in from the round-about, and the paved field beside the gate. */
-const PAVED: Corners[] = [[1042, 45, 1088, 1800], [1088, 125, 1330, 185], [1095, 262, 1330, 570]];
+/** The road along F10, the way in from the round-about, the paved field beside the gate, and the truck parking. */
+const PAVED: Corners[] = [[1042, -210, 1088, 1800], [1088, 125, 1330, 185], [1095, 262, 1330, 570], [940, -210, 1034, -90]];
 const ROUNDABOUT = [1365, 155] as const;
 const px = (x: number) => (x - ORIGIN[0]) * METRE, pz = (y: number) => (y - ORIGIN[1]) * METRE;
 const rect = ([x0, y0, x1, y1]: Corners): Rect => ({ x: px((x0 + x1) / 2), z: pz((y0 + y1) / 2), w: (x1 - x0) * METRE, d: (y1 - y0) * METRE });
