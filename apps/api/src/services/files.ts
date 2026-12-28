@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { HttpError } from "../middleware/errors.ts";
+import mongoose from "mongoose";
+import type { Config } from "../config.ts";
+import { HttpError, notFound } from "../middleware/errors.ts";
 
 const KINDS = {
   pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", webp: "image/webp",
@@ -24,14 +26,29 @@ export function requireKind(b: Buffer, allowed: FileKind[]) {
   return { kind, mime: KINDS[kind] };
 }
 
-const NAME = /^[0-9a-f-]{36}\.(pdf|png|jpg|webp|xlsx)$/;
-export function fileStore(dir: string) {
-  const locate = (name: string) => { if (!NAME.test(name)) throw new HttpError(400, "invalid_file", "Invalid file"); return path.join(dir, name); };
+export const NAME = /^[0-9a-f-]{36}\.(pdf|png|jpg|webp|xlsx)$/;
+const checked = (name: string) => { if (!NAME.test(name)) throw new HttpError(400, "invalid_file", "Invalid file"); return name; };
+export interface FileStore { save(buf: Buffer, kind: FileKind): Promise<string>; read(name: string): Promise<Buffer>; remove(name: string): Promise<void> }
+export const BUCKET = "files";
+/** Files in MongoDB (GridFS), so the database backup holds everything. */
+export function databaseStore(db: () => mongoose.mongo.Db = () => mongoose.connection.db!): FileStore & { put(name: string, buf: Buffer): Promise<void> } {
+  const bucket = () => new mongoose.mongo.GridFSBucket(db(), { bucketName: BUCKET });
+  const put = (name: string, buf: Buffer) => new Promise<void>((done, fail) => void bucket().openUploadStream(checked(name)).on("finish", () => done()).on("error", fail).end(buf));
+  const find = (name: string) => bucket().find({ filename: checked(name) }).limit(1).next();
+  return {
+    put,
+    async save(buf, kind) { const name = `${randomUUID()}.${kind}`; await put(name, buf); return name; },
+    async read(name) { const f = await find(name); if (!f) throw notFound("File"); const parts: Buffer[] = []; for await (const c of bucket().openDownloadStream(f._id)) parts.push(c as Buffer); return Buffer.concat(parts); },
+    async remove(name) { const f = await find(name).catch(() => null); if (f) await bucket().delete(f._id).catch(() => {}); },
+  };
+}
+export const openStore = (c: Config): FileStore => c.FILE_STORE === "database" ? databaseStore() : diskStore(c.UPLOAD_DIR!);
+export function diskStore(dir: string): FileStore {
+  const locate = (name: string) => path.join(dir, checked(name));
   return {
     async save(buf: Buffer, kind: FileKind) { await mkdir(dir, { recursive: true, mode: 0o700 }); const name = `${randomUUID()}.${kind}`; await writeFile(locate(name), buf, { mode: 0o600, flag: "wx" }); return name; },
     read: (name: string) => readFile(locate(name)),
     remove: (name: string) => unlink(locate(name)).catch(() => {}),
   };
 }
-export type FileStore = ReturnType<typeof fileStore>;
 export const safeName = (n: string) => Buffer.from(n, "latin1").toString("utf8").replace(/[\u0000-\u001f\u007f/\\]/g, "_").slice(0, 200) || "file";

@@ -163,6 +163,9 @@ describe("configuration", () => {
   const ok = { NODE_ENV: "production", MONGODB_URI: "mongodb://x/y", JWT_SECRET: "s".repeat(48), APP_ORIGIN: "https://ut.example", UPLOAD_DIR: "/u" };
   it("refuses to start with missing secrets or plain http in production", () => {
     expect(loadConfig(ok).secureCookies).toBe(true);
-    for (const bad of [{ JWT_SECRET: undefined }, { JWT_SECRET: "short" }, { MONGODB_URI: undefined }, { APP_ORIGIN: "http://ut.example" }]) expect(() => loadConfig({ ...ok, ...bad } as any)).toThrow(/Invalid configuration/);
+    for (const bad of [{ JWT_SECRET: undefined }, { JWT_SECRET: "short" }, { MONGODB_URI: undefined }, { APP_ORIGIN: "http://ut.example" }, { APP_ORIGIN: undefined }, { UPLOAD_DIR: undefined }, { JWT_SECRET: "s".repeat(43) }, { FILE_STORE: "cloud" }]) expect(() => loadConfig({ ...ok, ...bad } as any)).toThrow(/Invalid configuration/);
+    // Render gives the address of the service and a secret of 32 random bytes in base64.
+    expect(loadConfig({ ...ok, APP_ORIGIN: undefined, UPLOAD_DIR: undefined, FILE_STORE: "database", JWT_SECRET: Buffer.alloc(32, 7).toString("base64"), RENDER_EXTERNAL_URL: "https://ut.onrender.com" } as any)).toMatchObject({ APP_ORIGIN: "https://ut.onrender.com", secureCookies: true });
+    expect(loadConfig({ ...ok, RENDER_EXTERNAL_URL: "https://ut.onrender.com" }).APP_ORIGIN).toBe("https://ut.example");
   });
 });

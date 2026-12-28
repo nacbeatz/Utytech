@@ -6,7 +6,7 @@ import { connect } from "../db.ts";
 import { Document, ImportJob, User } from "../models/index.ts";
 import { HttpError } from "../middleware/errors.ts";
 import { commitImport, uploadImport, validateImport } from "../services/imports.ts";
-import { fileStore, requireKind } from "../services/files.ts";
+import { openStore, requireKind } from "../services/files.ts";
 import { sha256 } from "../importers/readers.ts";
 import { audit } from "../services/audit.ts";
 
@@ -16,7 +16,7 @@ if (!dir) { console.error("Usage: npm run load-data -- <folder>"); process.exit(
 const config = loadConfig(); await connect(config.MONGODB_URI);
 const admin = await User.findOne({ role: "administrator", active: true }).lean();
 if (!admin) throw new Error("Create an administrator first (npm run seed:dev or npm run create-admin)");
-const who = { id: String(admin._id), name: admin.name }, store = fileStore(config.UPLOAD_DIR);
+const who = { id: String(admin._id), name: admin.name }, store = openStore(config);
 for (const name of (await readdir(dir)).filter((f) => /\.(xlsx|pdf)$/i.test(f)).sort((a, b) => Number(/panels/i.test(b)) - Number(/panels/i.test(a)))) {
   const buffer = await readFile(path.join(dir, name)), hash = sha256(buffer);
   if (await ImportJob.exists({ sha256: hash, status: "committed" }) || await Document.exists({ sha256: hash })) { console.log(`= ${name}: already loaded`); continue; }

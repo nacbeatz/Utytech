@@ -12,12 +12,12 @@ import { connect } from "../../apps/api/src/db.ts";
 import { createUser } from "../../apps/api/src/services/auth.ts";
 
 export const PASSWORD = "Correct-Horse-9";
-export async function start(origin = "http://localhost:5180") {
+export async function start(origin = "http://localhost:5180", extra: Record<string, string> = {}) {
   let systemBinary: string | undefined;
   try { systemBinary = execSync("command -v mongod", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || undefined; } catch { /* downloaded instead */ }
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, binary: systemBinary ? { systemBinary } : {} });
   const dir = await mkdtemp(path.join(tmpdir(), "utilitytech-"));
-  const config = loadConfig({ NODE_ENV: "test", MONGODB_URI: mongo.getUri("test"), JWT_SECRET: "t".repeat(64), APP_ORIGIN: origin, UPLOAD_DIR: dir });
+  const config = loadConfig({ NODE_ENV: "test", MONGODB_URI: mongo.getUri("test"), JWT_SECRET: "t".repeat(64), APP_ORIGIN: origin, UPLOAD_DIR: dir, ...extra });
   await connect(config.MONGODB_URI);
   const app = createApp(config);
   const cookies = {} as Record<Role, string>;

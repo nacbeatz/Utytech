@@ -25,7 +25,7 @@ npm run dev:web          # terminal 3: http://localhost:5180
 ```bash
 npm run typecheck
 npm test                                   # API, importer and permission tests
-PW_CHANNEL=chrome npm run test:e2e         # browser tests on 127.0.0.1:5181 and 4199; dev:web can stay up
+PW_CHANNEL=chrome npm run test:e2e         # browser tests on 127.0.0.1:5181; dev:web can stay up
 ```
 
 Tests use a temporary database and synthetic files, never your data. Without Chrome, run `npx playwright install chromium` and leave out `PW_CHANNEL`.

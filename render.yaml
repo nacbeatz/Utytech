@@ -1,0 +1,22 @@
+# Render reads this file: https://render.com/docs/blueprint-spec. See docs/deployment.md.
+services:
+  - type: web
+    name: utilitytech
+    runtime: docker
+    # The free plan sleeps when nobody uses the app. Choose a paid plan to keep it awake.
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: API_HOST, value: 0.0.0.0 }
+      - { key: PORT, value: "10000" }
+      - { key: API_PORT, value: "10000" }
+      - { key: FILE_STORE, value: database }
+      # Only the nearest proxy is trusted, so nobody can choose the address that the login limits use.
+      - { key: TRUST_PROXY_HOPS, value: "1" }
+      - { key: JWT_SECRET, generateValue: true }
+      # Render asks for this one. It never goes into this file.
+      - { key: MONGODB_URI, sync: false }

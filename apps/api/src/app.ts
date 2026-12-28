@@ -5,7 +5,8 @@ import type { Config } from "./config.ts";
 import { errorHandler, unknownRoute } from "./middleware/errors.ts";
 import { csrf } from "./middleware/security.ts";
 import { apiRoutes } from "./routes/index.ts";
-import { fileStore } from "./services/files.ts";
+import { openStore } from "./services/files.ts";
+import { webApp } from "./middleware/web.ts";
 import { logger } from "./services/logger.ts";
 
 export function createApp(config: Config) {
@@ -22,7 +23,8 @@ export function createApp(config: Config) {
   });
   app.get("/api/health", (_req, res) => void res.json({ ok: true }));
   // No CORS headers are ever sent: the web app is served from the same origin.
-  app.use("/api", csrf(config), express.json({ limit: "200kb" }), cookieParser(), apiRoutes(config, fileStore(config.UPLOAD_DIR)));
+  app.use("/api", csrf(config), express.json({ limit: "200kb" }), cookieParser(), apiRoutes(config, openStore(config)));
+  if (config.WEB_DIR) app.use(webApp(config.WEB_DIR));
   app.use(unknownRoute);
   app.use(errorHandler);
   return app;
