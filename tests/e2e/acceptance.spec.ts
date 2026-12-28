@@ -211,7 +211,7 @@ for (const width of [320, 1280]) test(`the 3D model shows chosen buildings and c
   await page.setViewportSize({ width, height: 1100 }); await signIn(page, "viewer"); await page.goto("/");
   const model = page.getByTestId("site-model"), canvas = model.locator("canvas"), names = model.locator("button"); await expect(model).toHaveAttribute("data-ready", "true");
   const all = await names.count(); expect(all).toBeGreaterThanOrEqual(3);
-  await choose(page, "Buildings", "Utility building"); await expect(names).toHaveText(["Utility building"]); await choose(page, "Buildings", "Furnace building 10"); await expect(names).toHaveCount(2); await noOverflow(page);
+  await choose(page, "Buildings", "Utility building"); await expect(names).toHaveText([width < 640 ? "UT" : "Utility building"], { useInnerText: true }); const legend = page.locator("dl[aria-label='Short names']"); await expect(legend).toContainText("CT1Cullet tower 1"); await expect(legend).toBeVisible({ visible: width < 640 }); await choose(page, "Buildings", "Furnace building 10"); await expect(names).toHaveCount(2); await noOverflow(page);
   await choose(page, "Levels", "+5.5 m"); await expect(model.locator("a")).toHaveText(["TR-DP1.1", "UT-MDP"]); await choose(page, "Buildings", "Utility building"); await expect(model.locator("a")).toHaveCount(0);
   await choose(page, "Buildings", "All buildings"); await expect(names).toHaveCount(all); await choose(page, "Levels", "All levels"); await choose(page, "Buildings", "Utility building"); await page.waitForTimeout(700);
   // The name of the building travels with the picture.

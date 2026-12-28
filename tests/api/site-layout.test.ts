@@ -21,21 +21,32 @@ describe("3D model layout", () => {
   it("uses the documented level as height, and shows empty buildings", () => {
     expect(at("UTB|Y2|-3.7")!.level).toBe(-3.7); expect(cells.filter((c) => c.building === "F20")).toHaveLength(4); expect(blocks.map((b) => b.code)).toEqual(["UTB", "F20", "BAH", "DSB"]);
   });
-  it("follows the site owner's order: F10 at the road, Utility in the middle, F20 beyond, Batch house in front", () => {
-    const s = siteLayout({ ...map, buildings: [...map.buildings, { code: "GUH", name: "Guard house", zones: [], levels: [3.7] }, { code: "LPG", name: "LPG building", zones: [], levels: [0] }, { code: "F10", name: "Furnace building 10", zones: ["A1", "A2"], levels: [0] }] }), b = (c: string) => s.blocks.find((x) => x.code === c)!;
-    expect(s.road!.x).toBeGreaterThan(b("F10").max[0]); expect(b("F10").min[0]).toBeGreaterThan(b("UTB").max[0]); expect(b("UTB").min[0]).toBeGreaterThan(b("F20").max[0]); expect(b("BAH").min[2]).toBeGreaterThan(b("UTB").max[2]);
-    expect(b("F10").zones[0]!.z).toBeGreaterThan(b("F10").zones[1]!.z); expect(b("UTB").zones[0]!.z).toBeGreaterThan(b("UTB").zones[1]!.z); expect(s.warehouse!.max[2]).toBeLessThan(Math.min(b("F10").min[2], b("UTB").min[2], b("F20").min[2])); expect(b("DSB").min[2]).toBeGreaterThan(b("F10").max[2]); expect(b("DSB").min[0]).toBeGreaterThan(b("BAH").max[0]); expect(b("DSB").max[0]).toBeLessThan(s.road!.x); expect(b("GUH").max[2]).toBeLessThan(s.warehouse!.min[2]); expect(b("GUH").max[0]).toBeLessThan(s.road!.x); expect(s.parking!.z).toBeLessThan(b("GUH").min[2]); expect(s.unplaced).toEqual(["LPG building"]); expect(s.conveyor!.from[2]).toBe(b("BAH").min[2]); expect(s.conveyor!.to[2]).toBe(b("UTB").max[2]);
+  it("follows the site plan: F10 at the road, Utility in the middle, F20 beyond, Batch house in front, A4 between the A3 areas", () => {
+    const four = { zones: ["A1", "A2", "A3", "A4"], levels: [0] }, s = siteLayout({ ...map, buildings: [{ code: "UTB", name: "Utility building", zones: ["Y1", "Y2", "Y3", "Y4"], levels: [0] }, { code: "F10", name: "Furnace building 10", ...four }, { code: "F20", name: "Furnace building 20", ...four }, ...map.buildings.slice(2), { code: "GUH", name: "Guard house", zones: [], levels: [3.7] }, { code: "LPG", name: "LPG building", zones: [], levels: [0] }] });
+    const b = (c: string) => s.blocks.find((x) => x.code === c)!, cell = (id: string) => s.cells.find((c) => c.id === id)!, road = s.paved[0]!;
+    expect(road.x).toBeGreaterThan(b("F10").max[0]); expect(b("F10").min[0]).toBeGreaterThan(b("UTB").max[0]); expect(b("UTB").min[0]).toBeGreaterThan(b("F20").max[0]); expect(b("BAH").min[2]).toBeGreaterThan(b("UTB").max[2]); expect(s.roundabout!.x).toBeGreaterThan(b("GUH").max[0]);
+    for (const [c, z] of [["UTB", "Y"], ["F10", "A"], ["F20", "A"]]) for (const n of [1, 2]) expect(cell(`${c}|${z}${n}|0`).z).toBeGreaterThan(cell(`${c}|${z}${n + 1}|0`).z);
+    // A4 lies behind Utility and touches both furnace buildings.
+    for (const c of ["F10", "F20"]) { const a3 = cell(`${c}|A3|0`), a4 = cell(`${c}|A4|0`); expect(a4.z).toBeCloseTo(a3.z); expect(Math.abs(a4.x - a3.x)).toBeCloseTo((a4.w + a3.w) / 2); expect(a4.z + a4.d / 2).toBeLessThan(b("UTB").min[2]); }
+    expect(cell("F10|A4|0").x - cell("F20|A4|0").x).toBeCloseTo(cell("F10|A4|0").w); const ground = s.cells.filter((c) => c.building !== "BAH" || c.level === 0); clear(ground.map((c) => ({ ...c, h: 1 })));
+    expect(b("DSB").min[0]).toBeGreaterThan(road.x); expect(b("DSB").min[2]).toBeGreaterThan(b("F10").max[2]); expect(s.unplaced).toEqual(["LPG building"]); expect(b("LPG").min[0]).toBeGreaterThan(s.roundabout!.x); expect(s.conveyor!.from[2]).toBe(b("BAH").min[2]); expect(s.conveyor!.to[2]).toBe(b("UTB").max[2]);
+    expect(s.landmarks).toHaveLength(8); clear([...s.landmarks, ...ground].map((r) => ({ ...r, h: 1 })));
+  });
+  it("keeps items without a known zone off the buildings, and draws no plan for other sites", () => {
+    const s = siteLayout({ ...map, items: [...map.items, item("g", "UTB", "Y(1-4)", 9)], buildings: map.buildings.map((b) => b.code === "UTB" ? { ...b, zones: ["Y(1-4)", "Y1", "Y2"] } : b) }), of = (z: string) => s.cells.find((c) => c.id === `UTB|${z}|9`)!;
+    expect(of("Y(1-4)").items).toHaveLength(1); expect(of("none").items).toHaveLength(1); clear(["Y(1-4)", "none", "Y1", "Y2"].map((z) => ({ ...of(z), h: 1 }))); expect(of("none").z).toBeLessThan(of("Y2").z - 50); expect(s.blocks.find((b) => b.code === "UTB")!.max[2]).toBeCloseTo(0);
+    const other = siteLayout({ ...map, buildings: [{ code: "X", name: "X", zones: ["Z1", "Z2"], levels: [0] }] }); expect(other.landmarks).toEqual([]); expect(other.roundabout).toBeNull(); expect(other.unplaced).toEqual(["X"]); clear(other.cells.map((c) => ({ ...c, h: 1 })));
   });
   it("never lets two buildings overlap", () => {
     for (const a of blocks) for (const b of blocks) if (a !== b) expect(a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[2] <= b.min[2] || b.max[2] <= a.min[2]).toBe(true);
   });
   it("offers the floors of the zoned buildings, or those of the chosen building", () => {
     expect(floorsOf(blocks)).toEqual([-3.7, 0, 9]); expect(floorsOf(blocks, blocks.filter((b) => b.code === "BAH"))).toEqual([0, 32.5]);
-    expect(blocks.map(shortName)).toEqual(["Utility", "F20", "Batch house", "Distribution"]);
+    expect(blocks.map(shortName)).toEqual(["UT", "F20", "BH", "DSB"]);
   });
   it("puts panels against their own wall, clear of each other", () => {
     // Front is the road side, left the Batch house, right the warehouse.
-    const s = siteLayout(map), utb = s.blocks.find((b) => b.code === "UTB")!, bah = s.blocks.find((b) => b.code === "BAH")!; expect(OUTWARD.front[0]).toBe(1); expect(Math.sign(bah.min[2] - utb.min[2])).toBe(OUTWARD.left[1]); expect(Math.sign(s.warehouse!.min[2] - utb.min[2])).toBe(OUTWARD.right[1]);
+    const s = siteLayout(map), utb = s.blocks.find((b) => b.code === "UTB")!, bah = s.blocks.find((b) => b.code === "BAH")!; expect(OUTWARD.front[0]).toBe(1); expect(Math.sign(bah.min[2] - utb.min[2])).toBe(OUTWARD.left[1]); expect(Math.sign(s.cells.find((c) => c.zone === "Y2")!.z - s.cells.find((c) => c.zone === "Y1")!.z)).toBe(OUTWARD.right[1]);
     const area = { x: 0, z: 0, w: ZONE.width - 0.6, d: ZONE.depth - 0.6 };
     for (const n of [1, 5, 20]) {
       const items = [null, "front", "back", "left", "right"].flatMap((wall) => Array.from({ length: n }, () => ({ wall: wall as any, position: null }))), all = stand(area, items); expect(all).toHaveLength(items.length); clear(all); inside(all, area);

@@ -8,49 +8,63 @@ export interface Spot { building: string; zone?: string; level?: string }
 /** "none" in the address stands for a zone or level the documents do not state. */
 export const key = (v: string | number | null) => v === null ? "none" : String(v);
 
-export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; items: MapItem[]; rooms: MapRoom[] }
-export interface Block { code: string; name: string; min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number }[]; levels: number[] }
-export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; conveyor: { from: [number, number, number]; to: [number, number, number] } | null; road: { x: number; from: number; to: number; entrance: number } | null; warehouse: { min: [number, number, number]; max: [number, number, number] } | null; parking: { x: number; z: number; width: number; depth: number } | null }
+export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; w: number; d: number; items: MapItem[]; rooms: MapRoom[] }
+export interface Block { code: string; name: string; /** The main hall, without a part that lies beside it. */ min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number; label: [number, number] }[]; levels: number[] }
+export interface Landmark extends Rect { name: string; short: string }
+export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; landmarks: Landmark[]; links: Rect[]; paved: Rect[]; roundabout: { x: number; z: number } | null; conveyor: { from: [number, number, number]; to: [number, number, number] } | null }
 
 /**
- * Metres. x runs from F20 to the road, z from the warehouse end to the Batch house end.
- * Level heights come from the documents. The site owner gave the places of the buildings, the conveyor, A1 and Y1 at the Batch house end and the
- * warehouse at the back (28/12/2026), with a picture of the site. The register agrees: A1 is the hot end, A3/A4 the warehouse side. Sizes and distances are estimates, and every zone gets the same size.
+ * The site plan that the site owner photographed and shared (28/12/2026), straightened. Corners are [left, top, right, bottom] as measured on it: left is the F20 side, right the round-about, top the A3/A4 end, bottom the Batch house.
+ * The photo shows no scale. Shapes and proportions follow the plan; metres are an estimate, chosen so that Utility is as wide as before.
+ * Read with less certainty: the lines between the Y zones, the far side of F20 (under tape, taken as wide as F10), and the Distribution building and Guard house, whose names cannot be read on the photo (placed from the owner's description).
  */
+type Corners = [number, number, number, number];
+const METRE = 0.11, ORIGIN = [530, 1135] as const;
+const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corners> => ({ A1: [x0, 700, x1, 1135], A2: [x0, 265, x1, 700], A3: [x0, 65, x1, 265], A4: [a4[0], 65, a4[1], 265] });
+const PLAN: Record<string, Record<string, Corners>> = {
+  // A4 is one area on the plan, between the two A3 areas. Each furnace building keeps its own records, so each gets the half on its side.
+  F20: hall(154, 478, [478, 594]), F10: hall(710, 1034, [594, 710]),
+  UTB: { Y1: [530, 908, 657, 1135], Y2: [530, 725, 657, 908], Y3: [530, 530, 657, 725], Y4: [530, 340, 657, 530] },
+  BAH: { none: [550, 1475, 627, 1740] }, DSB: { none: [1175, 1400, 1335, 1505] }, GUH: { none: [1140, 222, 1222, 252] },
+};
+/** On the plan, but without equipment in the documents. */
+const LANDMARKS: [string, string, Corners][] = [["FS2", "Filtration systems 2", [180, 1135, 340, 1395]], ["FS1", "Filtration systems 1", [852, 1135, 1040, 1390]], ["CT2", "Cullet tower 2", [410, 1135, 460, 1315]], ["CT1", "Cullet tower 1", [730, 1135, 778, 1310]], ["CS2", "Cullet storage area 2", [154, 1500, 305, 1755]], ["CS1", "Cullet storage area 1", [875, 1485, 1030, 1795]], ["UG", "Underground gallery", [460, 1325, 527, 1505]], ["UG", "Underground gallery", [660, 1320, 724, 1500]]];
+/** The passages between the halls, the one to the Batch house and the wide end of the Batch house. */
+const LINKS: Corners[] = [[478, 435, 530, 465], [657, 435, 710, 465], [478, 683, 530, 718], [657, 683, 710, 718], [478, 880, 530, 910], [657, 880, 710, 910], [578, 1135, 607, 1475], [457, 1740, 720, 1795]];
+/** The road along F10, the way in from the round-about, and the paved field beside the gate. */
+const PAVED: Corners[] = [[1042, 45, 1088, 1800], [1088, 125, 1330, 185], [1095, 262, 1330, 570]];
+const ROUNDABOUT = [1365, 155] as const;
+const px = (x: number) => (x - ORIGIN[0]) * METRE, pz = (y: number) => (y - ORIGIN[1]) * METRE;
+const rect = ([x0, y0, x1, y1]: Corners): Rect => ({ x: px((x0 + x1) / 2), z: pz((y0 + y1) / 2), w: (x1 - x0) * METRE, d: (y1 - y0) * METRE });
+/** The size of a square that has no place on the plan. */
 export const ZONE = { width: 14, depth: 13 };
-const GAP = 3, BETWEEN = 2, YARD = 16, ROAD = 16, WAREHOUSE = { depth: 34, height: 10 };
-/** From the far side to the road. A building without zones that is not named here has no known place. */
-const ROW = ["F20", "UTB", "F10"];
+const GAP = 4;
 export function siteLayout(map: SiteMap): Site {
-  const cells: Cell[] = [], blocks: Block[] = [], unplaced: string[] = [], drawn = map.buildings.filter((b) => b.levels.length), zoned = drawn.filter((b) => b.zones.length);
-  const place = (c: string | null) => { const i = ROW.indexOf(c ?? ""); return i < 0 ? ROW.length : i; }, row = [...zoned].sort((a, b) => place(a.code) - place(b.code)), east = row.length * (ZONE.width + BETWEEN) - BETWEEN;
-  // The far end of the halls, and behind that the far end of the warehouse.
-  const back = -Math.max(0, ...zoned.map((b) => b.zones.length * ZONE.depth + (map.items.some((i) => i.building === b.code && i.zone === null && i.levelM !== null) ? GAP + ZONE.depth : 0))), beyond = back - 4 - WAREHOUSE.depth, nearRoad = east + ROAD - 9;
+  const cells: Cell[] = [], blocks: Block[] = [], unplaced: string[] = [], drawn = map.buildings.filter((b) => b.levels.length), onPlan = drawn.some((b) => PLAN[b.code ?? ""]);
   for (const b of drawn) {
-    const own = map.items.filter((i) => i.building === b.code), code = key(b.code), at = row.indexOf(b), wide = at >= 0;
+    const own = map.items.filter((i) => i.building === b.code), code = key(b.code), plan = PLAN[code], aside: Rect[] = [];
     const zones: (string | null)[] = [...b.zones, ...(!b.zones.length || own.some((i) => i.zone === null && i.levelM !== null) ? [null] : [])];
-    let x = at * (ZONE.width + BETWEEN) + ZONE.width / 2, front = 0;
-    // In front: the Batch house, between F20 and Utility, and the Distribution building in the corner by the street. The Guard house is past the warehouse. Others wait beyond the road.
-    if (!wide) { if (b.code === "DSB") { x = nearRoad; front = YARD + ZONE.depth + 6; } else if (b.code === "GUH") { x = nearRoad; front = beyond - 4; } else if (b.code === "BAH") { x = Math.max(0, row.findIndex((r) => r.code === "UTB")) * (ZONE.width + BETWEEN) - 1; front = YARD + ZONE.depth; } else { x = east + ROAD + 8 + ZONE.width / 2; front = -unplaced.length * (ZONE.depth + 10); unplaced.push(b.name); } }
-    // A square for "no zone given" stands apart, because it is not a place in the building.
-    const z = (i: number) => front - (i + 0.5) * ZONE.depth - (wide && zones[i] === null ? GAP : 0);
-    zones.forEach((zone, i) => { for (const level of b.levels) cells.push({ id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, x, z: z(i), items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((r) => r.building === b.code && r.zone === zone && r.levelM === level) }); });
-    blocks.push({ code, name: b.name, min: [x - ZONE.width / 2, Math.min(...b.levels), z(zones.length - 1) - ZONE.depth / 2], max: [x + ZONE.width / 2, Math.max(...b.levels) + 2.5, front], zones: wide ? zones.map((n, i) => ({ name: n ?? "Zone ?", z: z(i) })) : [], levels: b.levels });
+    // Buildings that are not on the plan wait beyond the street. What has no known zone stands apart behind the A3/A4 end, because it is not a place in the building.
+    const base = plan ? rect(Object.values(plan)[0]!) : { x: px(1480) + ZONE.width / 2, z: -unplaced.length * 40, w: ZONE.width, d: ZONE.depth }, end = plan ? pz(65) - GAP : base.z + ZONE.depth / 2;
+    if (!plan) unplaced.push(b.name);
+    const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
+    for (const { zone, r } of places) for (const level of b.levels) cells.push({ id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level) });
+    const known = places.filter((p) => p.known), main = (known.length ? known : places).filter((p, _, all) => p.r.x === all[0]!.r.x);
+    blocks.push({ code, name: b.name, min: [main[0]!.r.x - main[0]!.r.w / 2, Math.min(...b.levels), Math.min(...main.map((p) => p.r.z - p.r.d / 2))], max: [main[0]!.r.x + main[0]!.r.w / 2, Math.max(...b.levels) + 2.5, Math.max(...main.map((p) => p.r.z + p.r.d / 2))], levels: b.levels,
+      zones: b.zones.length ? places.map(({ zone, r, known }) => ({ name: zone ?? "Zone ?", z: r.z, label: !known || main.some((p) => p.r === r) ? [r.x + r.w / 2 + 2.5, r.z] : [r.x, r.z - r.d / 2 - 2.5] })) : [] });
   }
-  const bah = blocks.find((b) => b.code === "BAH"), utb = blocks.find((b) => b.code === "UTB"), guh = blocks.find((b) => b.code === "GUH");
+  const bah = blocks.find((b) => b.code === "BAH"), utb = blocks.find((b) => b.code === "UTB");
   return {
     cells, blocks, unplaced, undrawn: map.items.filter((i) => i.levelM === null).length,
-    conveyor: bah && utb ? { from: [bah.max[0] - 2, 1, bah.min[2]], to: [(utb.min[0] + utb.max[0]) / 2, utb.max[1] - 2.5, utb.max[2]] } : null,
-    road: row.some((b) => b.code === "F10") ? { x: east + ROAD, from: YARD + ZONE.depth + 10, to: beyond - (guh ? ZONE.depth + 22 : 4), entrance: back } : null,
-    // A landmark only: the documents give no level for what stands there.
-    warehouse: row.length ? { min: [0, 0, beyond], max: [east, WAREHOUSE.height, back - 4] } : null,
-    parking: guh ? { x: nearRoad, z: guh.min[2] - 8, width: 13, depth: 12 } : null,
+    landmarks: onPlan ? LANDMARKS.map(([short, name, c]) => ({ short, name, ...rect(c) })) : [], links: onPlan ? LINKS.map(rect) : [], paved: onPlan ? PAVED.map(rect) : [], roundabout: onPlan ? { x: px(ROUNDABOUT[0]), z: pz(ROUNDABOUT[1]) } : null,
+    conveyor: bah && utb ? { from: [(bah.min[0] + bah.max[0]) / 2, 1, bah.min[2]], to: [(utb.min[0] + utb.max[0]) / 2, utb.max[1] - 2.5, utb.max[2]] } : null,
   };
 }
 /** The floors that get a button, lowest first: those of the chosen buildings, or those the zoned buildings share. */
 export const floorsOf = (blocks: Block[], chosen: Block[] = []) => [...new Set((chosen.length ? chosen : blocks.filter((b) => b.zones.length)).flatMap((b) => b.levels))].sort((a, b) => a - b);
-/** The name people on site use: Utility, F10, Batch house. */
-export const shortName = (b: Block) => /^F\d+$/.test(b.code) ? b.code : b.name.replace(/\s*\(.*\)$/, "").replace(/ building$/, "");
+/** The short names, for phones. F10, BH and CT are the site owner's (29/12/2026); UT is how the panels of Utility start; DSB and GUH are the codes in the documents. */
+const SHORT: Record<string, string> = { UTB: "UT", BAH: "BH", DSB: "DSB", GUH: "GUH" };
+export const shortName = (b: Pick<Block, "code" | "name">) => SHORT[b.code] ?? (/^F\d+$/.test(b.code) ? b.code : b.name.replace(/\s*\(.*\)$/, "").replace(/ building$/, ""));
 /** Middle of the box and its size along x and z. */
 export interface Rect { x: number; z: number; w: number; d: number }
 export interface Box extends Rect { h: number }
@@ -114,8 +128,8 @@ export function stand(r: Rect, items: Standing[]): Box[] {
 }
 const ROOM_DEPTH = 4.4, CORRIDOR_ROOM = 3.2;
 /** One zone on one level: its rooms along their walls or in the corridor, and a box for every item, in list order. Places are measured from the middle of the zone. */
-export function furnish({ items, rooms }: { items: (Standing & { roomId: string | null })[]; rooms: MapRoom[] }): { boxes: Box[]; rooms: (Rect & { room: MapRoom })[]; corridor: Rect | null } {
-  const area: Rect = { x: 0, z: 0, w: ZONE.width - 0.6, d: ZONE.depth - 0.6 }, out: Box[] = [], drawn: (Rect & { room: MapRoom })[] = [], of = (p: Placement) => rooms.filter((r) => r.wall === p).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+export function furnish({ items, rooms, w = ZONE.width, d = ZONE.depth }: { items: (Standing & { roomId: string | null })[]; rooms: MapRoom[]; w?: number; d?: number }): { boxes: Box[]; rooms: (Rect & { room: MapRoom })[]; corridor: Rect | null } {
+  const area: Rect = { x: 0, z: 0, w: w - 0.6, d: d - 0.6 }, out: Box[] = [], drawn: (Rect & { room: MapRoom })[] = [], of = (p: Placement) => rooms.filter((r) => r.wall === p).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const outside = items.flatMap((i, n) => rooms.some((r) => r._id === i.roomId) ? [] : [n]), here = (p: Placement | null) => outside.filter((n) => items[n]!.wall === p);
   const floor = divide(area, needs((p) => Math.max(of(p).length ? p.startsWith("corridor_") ? CORRIDOR_ROOM : ROOM_DEPTH : 0, depthOf(p, items, here(p), 1.1))), here(null).length > 0);
   for (const p of PLACEMENTS) {
