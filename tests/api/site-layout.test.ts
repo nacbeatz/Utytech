@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { CORRIDOR, PLACEMENTS } from "@utilitytech/shared/types";
+import { boxes, floorsOf, furnish, OUTWARD, RIGHTWARD, stand, shortName, siteLayout, ZONE, type Box, type MapItem, type MapRoom, type SiteMap } from "../../apps/web/src/features/site-layout.ts";
+
+const item = (id: string, building: string | null, zone: string | null, levelM: number | null): MapItem => ({ _id: id, equipmentId: id, description: null, category: "DP", verified: false, building, zone, levelM, room: null, place: null, wall: null, position: null, roomId: null, revision: 0 });
+const map: SiteMap = { missing: 0, rooms: [], buildings: [
+  { code: "UTB", name: "Utility building", zones: ["Y1", "Y2"], levels: [9, 0, -3.7] }, { code: "F20", name: "Furnace building 20", zones: ["A1", "A2"], levels: [9, 0] },
+  { code: "BAH", name: "Batch house", zones: [], levels: [32.5, 0] }, { code: "DSB", name: "Distribution building", zones: [], levels: [0] }, { code: null, name: "Other places", zones: [], levels: [] },
+], items: [item("a", "UTB", "Y1", 9), item("b", "UTB", "Y1", 9), item("c", "UTB", null, 9), item("d", "UTB", null, null), item("e", "BAH", null, 32.5), item("f", null, null, null)] };
+
+const apart = (a: Pick<Box, "x" | "z" | "w" | "d">, b: typeof a) => Math.abs(a.x - b.x) >= (a.w + b.w) / 2 - 1e-6 || Math.abs(a.z - b.z) >= (a.d + b.d) / 2 - 1e-6;
+const clear = (all: Box[]) => all.forEach((a, i) => { for (const b of all.slice(i + 1)) expect(apart(a, b), JSON.stringify([a, b])).toBe(true); });
+const inside = (all: Box[], r: Pick<Box, "x" | "z" | "w" | "d">) => { for (const b of all) { expect(Math.abs(b.x - r.x) + b.w / 2).toBeLessThanOrEqual(r.w / 2 + 1e-6); expect(Math.abs(b.z - r.z) + b.d / 2).toBeLessThanOrEqual(r.d / 2 + 1e-6); } };
+
+describe("3D model layout", () => {
+  const { cells, blocks, undrawn } = siteLayout(map), at = (id: string) => cells.find((c) => c.id === id);
+  it("puts every item with a level on its own floor and counts the others", () => {
+    expect(at("UTB|Y1|9")!.items.map((i) => i.equipmentId)).toEqual(["a", "b"]); expect(at("UTB|none|9")!.items).toHaveLength(1); expect(at("BAH|none|32.5")!.items).toHaveLength(1);
+    expect(undrawn).toBe(2); expect(cells.reduce((n, c) => n + c.items.length, 0) + undrawn).toBe(map.items.length);
+  });
+  it("uses the documented level as height, and shows empty buildings", () => {
+    expect(at("UTB|Y2|-3.7")!.level).toBe(-3.7); expect(cells.filter((c) => c.building === "F20")).toHaveLength(4); expect(blocks.map((b) => b.code)).toEqual(["UTB", "F20", "BAH", "DSB"]);
+  });
+  it("follows the site owner's order: F10 at the road, Utility in the middle, F20 beyond, Batch house in front", () => {
+    const s = siteLayout({ ...map, buildings: [...map.buildings, { code: "GUH", name: "Guard house", zones: [], levels: [3.7] }, { code: "LPG", name: "LPG building", zones: [], levels: [0] }, { code: "F10", name: "Furnace building 10", zones: ["A1", "A2"], levels: [0] }] }), b = (c: string) => s.blocks.find((x) => x.code === c)!;
+    expect(s.road!.x).toBeGreaterThan(b("F10").max[0]); expect(b("F10").min[0]).toBeGreaterThan(b("UTB").max[0]); expect(b("UTB").min[0]).toBeGreaterThan(b("F20").max[0]); expect(b("BAH").min[2]).toBeGreaterThan(b("UTB").max[2]);
+    expect(b("F10").zones[0]!.z).toBeGreaterThan(b("F10").zones[1]!.z); expect(b("UTB").zones[0]!.z).toBeGreaterThan(b("UTB").zones[1]!.z); expect(s.warehouse!.max[2]).toBeLessThan(Math.min(b("F10").min[2], b("UTB").min[2], b("F20").min[2])); expect(b("DSB").min[2]).toBeGreaterThan(b("F10").max[2]); expect(b("DSB").min[0]).toBeGreaterThan(b("BAH").max[0]); expect(b("DSB").max[0]).toBeLessThan(s.road!.x); expect(b("GUH").max[2]).toBeLessThan(s.warehouse!.min[2]); expect(b("GUH").max[0]).toBeLessThan(s.road!.x); expect(s.parking!.z).toBeLessThan(b("GUH").min[2]); expect(s.unplaced).toEqual(["LPG building"]); expect(s.conveyor!.from[2]).toBe(b("BAH").min[2]); expect(s.conveyor!.to[2]).toBe(b("UTB").max[2]);
+  });
+  it("never lets two buildings overlap", () => {
+    for (const a of blocks) for (const b of blocks) if (a !== b) expect(a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[2] <= b.min[2] || b.max[2] <= a.min[2]).toBe(true);
+  });
+  it("offers the floors of the zoned buildings, or those of the chosen building", () => {
+    expect(floorsOf(blocks)).toEqual([-3.7, 0, 9]); expect(floorsOf(blocks, blocks.filter((b) => b.code === "BAH"))).toEqual([0, 32.5]);
+    expect(blocks.map(shortName)).toEqual(["Utility", "F20", "Batch house", "Distribution"]);
+  });
+  it("puts panels against their own wall, clear of each other", () => {
+    // Front is the road side, left the Batch house, right the warehouse.
+    const s = siteLayout(map), utb = s.blocks.find((b) => b.code === "UTB")!, bah = s.blocks.find((b) => b.code === "BAH")!; expect(OUTWARD.front[0]).toBe(1); expect(Math.sign(bah.min[2] - utb.min[2])).toBe(OUTWARD.left[1]); expect(Math.sign(s.warehouse!.min[2] - utb.min[2])).toBe(OUTWARD.right[1]);
+    const area = { x: 0, z: 0, w: ZONE.width - 0.6, d: ZONE.depth - 0.6 };
+    for (const n of [1, 5, 20]) {
+      const items = [null, "front", "back", "left", "right"].flatMap((wall) => Array.from({ length: n }, () => ({ wall: wall as any, position: null }))), all = stand(area, items); expect(all).toHaveLength(items.length); clear(all); inside(all, area);
+      all.forEach((b, i) => { const w = items[i]!.wall; if (w) { const [x, z] = OUTWARD[w as "front"]; expect(x ? b.d > b.w : b.w > b.d, `${w}: long side on the wall`).toBe(true); expect(Math.abs(x ? area.w / 2 - b.x * x - b.w / 2 : area.d / 2 - b.z * z - b.d / 2)).toBeLessThan(0.3); } });
+    }
+  });
+  it("orders panels by number from left to right, for someone inside who faces the wall", () => {
+    // Facing the round-about side, the Batch house end is on the right hand.
+    expect(RIGHTWARD.front).toEqual([0, 1]); expect(RIGHTWARD.left).toEqual([-1, 0]);
+    for (const wall of ["front", "back", "left", "right"] as const) {
+      const [ox, oz] = OUTWARD[wall], [rx, rz] = RIGHTWARD[wall]; expect([rx, rz].map((v) => v + 0)).toEqual([-oz + 0, ox + 0]);
+      const at = stand({ x: 0, z: 0, w: 13, d: 12 }, [5, null, 1, 3, 20].map((position) => ({ wall, position }))).map((b) => b.x * rx + b.z * rz), [five, none, one, three, twenty] = at as [number, number, number, number, number];
+      expect(one).toBeLessThan(three); expect(three).toBeLessThan(five); expect(five).toBeLessThan(twenty); expect(twenty).toBeLessThan(none); expect(three - one).toBeCloseTo(five - three);
+    }
+  });
+  it("draws rooms along their wall, with their panels inside and the others outside", () => {
+    const room = (id: string, wall: MapRoom["wall"]): MapRoom => ({ _id: id, name: id, building: "UTB", buildingName: "U", zone: "Y1", levelM: 0, wall, revision: 0 }), walls = ["front", "back", "left", "right"] as const;
+    for (const rooms of [[room("r1", "back")], [room("r2", "front"), room("r10", "front"), room("r1", "front")], walls.flatMap((w) => [room(`${w}1`, w), room(`${w}2`, w)])]) {
+      const items = [...rooms.map((r) => r._id), null, "gone"].flatMap((roomId) => [null, ...walls].flatMap((wall) => [1, 2, 3].map((position) => ({ roomId, wall, position: wall && position })))), f = furnish({ items, rooms }); expect(f.boxes).toHaveLength(items.length); expect(f.rooms).toHaveLength(rooms.length); for (const b of f.boxes) for (const v of Object.values(b)) expect(Number.isFinite(v)).toBe(true);
+      clear(f.rooms.map((r) => ({ ...r, h: 1 }))); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: ZONE.width, d: ZONE.depth });
+      for (const r of f.rooms) { items.forEach((i, n) => { if (i.roomId === r.room._id) inside([f.boxes[n]!], r); else expect(apart(f.boxes[n]!, r)).toBe(true); }); const [x, z] = OUTWARD[r.room.wall]; expect(x ? r.x * x + r.w / 2 : r.z * z + r.d / 2).toBeGreaterThan((x ? ZONE.width : ZONE.depth) / 2 - 0.5); }
+    }
+    const row = furnish({ items: [], rooms: [room("r10", "front"), room("r2", "front")] }).rooms; expect(row.map((r) => r.room.name)).toEqual(["r2", "r10"]); expect(row[0]!.z).toBeLessThan(row[1]!.z);
+    expect(siteLayout({ ...map, rooms: [room("r1", "back")] }).cells.find((c) => c.id === "UTB|Y1|0")!.rooms).toHaveLength(1);
+  });
+  it("puts the corridor in the middle, from the entrance to the back, clear of the walls and of loose panels", () => {
+    const area = { x: 0, z: 0, w: ZONE.width - 0.6, d: ZONE.depth - 0.6 }, center = (l: Box[]) => [l.reduce((a, b) => a + b.x, 0) / l.length, l.reduce((a, b) => a + b.z, 0) / l.length] as [number, number];
+    for (const n of [1, 4, 20]) {
+      const items = [null, ...PLACEMENTS].flatMap((wall) => Array.from({ length: n }, (_, i) => ({ wall, position: wall && i + 1 }))), all = stand(area, items), of = (p: string) => all.filter((_, i) => items[i]!.wall === p); expect(all).toHaveLength(items.length); for (const b of all) for (const v of Object.values(b)) expect(Number.isFinite(v)).toBe(true); clear(all); inside(all, area);
+      // Front is nearest to the round-about (+x), left is the Batch house side (+z).
+      const [f, c, b, l, r] = ["front", "center", "back", "left", "right"].map((p) => center(of(`corridor_${p}`))) as [number, number][]; expect(f![0]).toBeGreaterThan(c![0]); expect(c![0]).toBeGreaterThan(b![0]); expect(l![1]).toBeGreaterThan(c![1]); expect(c![1]).toBeGreaterThan(r![1]); expect(l![1]).toBeLessThan(center(of("left"))[1]); expect(r![1]).toBeGreaterThan(center(of("right"))[1]);
+    }
+    // Coming from the entrance, the Batch house side is on the left hand, so 1 stands there.
+    for (const p of CORRIDOR) { const [rx, rz] = RIGHTWARD[p], at = stand(area, [3, 1, 2].map((position) => ({ wall: p, position }))).map((b) => b.x * rx + b.z * rz); expect(at[1]!).toBeLessThan(at[2]!); expect(at[2]!).toBeLessThan(at[0]!); }
+    expect(RIGHTWARD.corridor_front[1]).toBe(-OUTWARD.left[1]);
+  });
+  it("draws rooms in the corridor next to rooms on the walls", () => {
+    const room = (wall: MapRoom["wall"], k = 1): MapRoom => ({ _id: `${wall}${k}`, name: `${wall}${k}`, building: "UTB", buildingName: "U", zone: "Y1", levelM: 0, wall, revision: 0 });
+    for (const rooms of [[room("corridor_center")], [room("corridor_left"), room("corridor_right"), room("front")], PLACEMENTS.flatMap((p) => [room(p), room(p, 2)])]) {
+      const items = [...rooms.map((r) => r._id), null].flatMap((roomId) => [null, ...PLACEMENTS].map((wall) => ({ roomId, wall, position: wall && 1 }))), f = furnish({ items, rooms }); expect(f.boxes).toHaveLength(items.length); expect(f.corridor).not.toBeNull(); clear(f.rooms.map((r) => ({ ...r, h: 1 }))); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: ZONE.width, d: ZONE.depth });
+      for (const r of f.rooms) { expect(Math.min(r.w, r.d)).toBeGreaterThan(rooms.length > 9 ? 0.1 : 1); items.forEach((i, n) => { if (i.roomId === r.room._id) inside([f.boxes[n]!], r); else expect(apart(f.boxes[n]!, r)).toBe(true); }); }
+    }
+    expect(furnish({ items: [{ roomId: null, wall: "front", position: 1 }], rooms: [room("back")] }).corridor).toBeNull();
+  });
+  it("keeps all boxes inside their zone", () => {
+    for (const n of [1, 2, 24, 150]) { const all = boxes(n); expect(all).toHaveLength(n); for (const b of all) { expect(Math.abs(b.x) + b.w / 2).toBeLessThanOrEqual(ZONE.width / 2); expect(Math.abs(b.z) + b.d / 2).toBeLessThanOrEqual(ZONE.depth / 2); } }
+  });
+});

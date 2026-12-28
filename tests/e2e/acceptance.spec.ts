@@ -1,0 +1,291 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const signIn = async (page: Page, role = "engineer") => {
+  await page.goto("/");
+  await page.getByLabel("Username").fill(role); await page.getByLabel("Password").fill("Correct-Horse-9");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "What is on record" })).toBeVisible();
+};
+const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), page.url()).toBeLessThanOrEqual(0);
+
+test("search 03.LA001 shows the documented record and its actions", async ({ page }) => {
+  await signIn(page, "viewer");
+  await page.getByLabel("Search all records").fill("03.LA001"); await page.getByRole("button", { name: "Search" }).click();
+  const hit = page.getByRole("main").getByRole("listitem").filter({ hasText: "row 3155" });
+  for (const s of ["UT-MDP", "UT-DPG.3", "XGB · 4 × 35 mm² + 10 mm² PE", "80 A", "Device type not verified", "OK, >142 MΩ", "01/09/2026", "Historical insulation test", "not verified"]) await expect(hit).toContainText(s);
+  for (const [role, name] of [["link", "View source panel"], ["link", "View destination"], ["button", "Electrical details"], ["button", "Test history"]] as const) await expect(hit.getByRole(role, { name })).toBeVisible();
+  await hit.getByRole("button", { name: "Electrical details" }).click();
+  const d = page.getByRole("dialog");
+  await expect(d).toContainText("They do not describe the present condition"); await expect(d).toContainText("4c35 mm² XGB rm Green / PE 10mm²"); await expect(d).toContainText("G3155");
+  await expect(d.getByRole("button", { name: "Edit this circuit" })).toHaveCount(0);
+});
+
+test("navigate UT-MDP to UT-DPG.3 and back; exactly four tabs", async ({ page }) => {
+  await signIn(page); await page.goto("/equipment/UT-MDP?tab=electrical");
+  await expect(page.getByRole("tab")).toHaveText(["Overview", "Electrical", "Diagnosis", "Records"]);
+  const net = page.getByTestId("network"); await expect(net).toContainText("03.LA001"); await expect(page.getByText("not live switching state")).toBeVisible();
+  await net.getByText("UT-DPG.3").click(); await expect(page).toHaveURL(/UT-DPG\.3\?tab=electrical/); await expect(page.getByRole("heading", { level: 1 })).toHaveText("UT-DPG.3");
+  await page.getByTestId("network").getByText("UT-MDP").click(); await expect(page.getByRole("heading", { level: 1 })).toHaveText("UT-MDP");
+});
+
+test("unknown and unverified locations are stated", async ({ page }) => {
+  await signIn(page); await page.goto("/equipment/IN-UP"); await expect(page.getByText("No location is documented for IN-UP")).toBeVisible();
+  await page.goto("/equipment/UT-DPG.3"); await expect(page.getByText("Nobody has confirmed it on site yet")).toBeVisible();
+});
+
+test("an electrician can report a fault, a viewer cannot", async ({ page }) => {
+  await signIn(page, "electrician"); await page.goto("/equipment/UT-DPG.3?tab=diagnosis");
+  await expect(page.getByText("apply lockout/tagout")).toBeVisible();
+  await page.getByLabel("Symptom").selectOption("no_power"); await expect(page.getByText("No approved guidance exists")).toBeVisible();
+  await page.getByLabel("Observations").fill("Panel dark"); await page.getByLabel("Measured quantity").fill("U L1-L2"); await page.getByLabel("Value").fill("0"); await page.getByLabel("Unit").fill("V");
+  await page.getByRole("button", { name: "Save fault report" }).click(); await expect(page.getByText("Measurements need a site authorization")).toBeVisible();
+  await page.getByLabel("Work permit or LOTO reference").fill("PTW-7"); await page.getByRole("button", { name: "Save fault report" }).click(); await expect(page.getByText("Fault report saved.")).toBeVisible();
+  await page.getByText("Update", { exact: true }).first().click();
+  await page.getByLabel("Add a photograph").setInputFiles({ name: "panel.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+  await expect(page.getByText("Photograph sent for approval.")).toBeVisible();
+  await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/equipment/UT-DPG.3?tab=diagnosis"); await expect(page.getByText("2. Check what is documented")).toBeVisible(); await expect(page.getByText("4. Record what you found")).toHaveCount(0);
+});
+
+test("engineer guidance reaches electricians only after approval", async ({ page }) => {
+  await signIn(page); await page.goto("/equipment/UT-DPG.3?tab=diagnosis"); await page.getByLabel("Symptom").selectOption("overheating");
+  await page.getByText("Write guidance for this symptom").click(); await page.getByLabel("Title").fill("Test guide"); await page.getByLabel("Source document or procedure").fill("Test procedure 1"); await page.getByLabel("Steps").fill("Check the permit\nInform the engineer");
+  await page.getByRole("button", { name: "Save as draft" }).click(); await expect(page.getByText("Draft: Test guide")).toBeVisible(); await expect(page.getByText("No approved guidance exists")).toBeVisible();
+  await page.getByRole("button", { name: "Approve guidance" }).click(); await expect(page.getByText("Recommendation from Test procedure 1")).toBeVisible();
+});
+
+const PAGES = ["/", "/search?q=03.LA001", "/equipment", "/equipment/UT-MDP", "/equipment/UT-MDP?tab=electrical", "/equipment/UT-DPG.3?tab=diagnosis", "/equipment/UT-DPG.3?tab=records", "/locations?building=UTB&zone=Y1&level=5.5", "/network", "/faults", "/documents", "/circuits", "/imports", "/admin"];
+for (const part of [0, 1, 2]) test(`every page is usable at 320 px (part ${part + 1} of 3)`, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 }); await signIn(page, "administrator");
+  for (const url of PAGES.filter((_, i) => i % 3 === part)) {
+    const start = Date.now(); await page.goto(url); await expect(page.getByRole("heading", { level: 1 })).toBeAttached(); await page.waitForLoadState("networkidle"); await noOverflow(page); console.log(`${url} ${Date.now() - start} ms`);
+  }
+  if (part === 0) { await page.getByRole("button", { name: "Open menu" }).click(); await expect(page.getByRole("dialog").getByRole("link", { name: "Network" })).toBeVisible(); }
+});
+
+test("an administrator adds a user who can then sign in", async ({ page }) => {
+  await signIn(page, "administrator"); await page.goto("/admin"); await page.getByText("Add a user").click();
+  await page.getByLabel("Name", { exact: true }).fill("New Person"); await page.getByLabel("Username").fill("new.person"); await page.getByLabel("Initial password").fill("Correct-Horse-9");
+  await page.getByRole("button", { name: "Add user" }).click(); await expect(page.getByText("new.person")).toBeVisible();
+  await page.context().clearCookies(); await signIn(page, "new.person");
+  await page.context().clearCookies(); await page.goto("/"); await page.getByLabel("Username").fill("new.person"); await page.getByLabel("Password").fill("wrong"); await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Username or password is incorrect")).toBeVisible();
+});
+
+for (const width of [320, 1280]) test(`network map at ${width} px: one row per panel, readable, feeder opens its circuit`, async ({ page }) => {
+  await signIn(page, "viewer"); await page.setViewportSize({ width, height: 800 }); await page.goto("/network?root=UT-MDP");
+  const net = page.getByTestId("network"), card = net.locator(".react-flow__node"); await expect(card.filter({ hasText: "UT-DPG.3" })).toContainText("03.LA001"); await page.waitForTimeout(300);
+  const frame = (await net.boundingBox())!, boxes = await Promise.all((await card.all()).map(async (c) => (await c.boundingBox())!));
+  expect(boxes.length).toBeGreaterThan(2);
+  for (const [i, a] of boxes.entries()) {
+    expect(a.x).toBeGreaterThanOrEqual(frame.x); expect(a.x + a.width).toBeLessThanOrEqual(frame.x + frame.width); expect(a.height).toBeGreaterThan(24);
+    for (const b of boxes.slice(i + 1)) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+  }
+  await net.getByRole("button", { name: "Open circuit 03.LA001 from UT-MDP to UT-DPG.3" }).click();
+  await expect(page.getByRole("dialog")).toContainText("row 3155"); await expect(page).toHaveURL(/root=UT-MDP/);
+});
+
+test("Edit sits beside Not yet verified and lets an administrator add a feeder number", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "administrator"); await page.goto("/circuits"); await page.getByLabel("Filter circuits").selectOption("nofeeder");
+  await page.getByRole("button", { name: "No reference" }).first().click(); const d = page.getByRole("dialog"); await expect(d.getByText("Not yet verified")).toBeVisible();
+  await d.getByRole("button", { name: "Edit this circuit" }).click(); await expect(d.getByLabel("Feeder number")).toBeFocused(); await expect(d.getByLabel("Feeder number")).toBeInViewport({ ratio: 1 }); await d.getByLabel("Feeder number").fill("77.TEST"); await d.getByLabel("Reason or evidence").fill("Read from label");
+  await d.getByRole("button", { name: "Save and mark verified" }).click(); await expect(d.getByRole("heading", { name: "77.TEST" })).toBeVisible(); await expect(d.getByText("Not yet verified")).toHaveCount(0);
+  await page.goto("/equipment/UT-DPG.3?tab=electrical"); await page.getByRole("button", { name: "Edit this equipment" }).click(); await expect(d.getByLabel("Identifier")).toBeFocused(); await d.getByRole("button", { name: "Cancel" }).click(); await page.getByRole("tab", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Edit location" }).click(); await expect(page.getByLabel("Location code")).toBeFocused(); await expect(page.getByLabel("Location code")).toBeInViewport({ ratio: 1 });
+  for (const role of ["electrician", "engineer"]) {
+    await page.context().clearCookies(); await signIn(page, role); await page.goto("/equipment/UT-DPG.3"); await expect(page.getByText("Not yet verified").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Edit/ })).toHaveCount(0); await expect(page.getByText(/^Edit /)).toHaveCount(0);
+  }
+  await page.goto("/network?root=UT-MDP"); await page.getByRole("button", { name: "Open circuit 03.LA001 from UT-MDP to UT-DPG.3" }).click(); await expect(d.getByText("Add an insulation test")).toBeVisible(); await expect(d.getByText("Not yet verified")).toBeVisible(); await expect(d.getByText(/^Edit/)).toHaveCount(0);
+});
+
+for (const width of [320, 1280]) test(`outgoing circuits are on the network page at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/network?root=UT-DPG.3");
+  const net = page.getByTestId("network"), list = page.getByTestId("outgoing"), d = page.getByRole("dialog");
+  await expect(net.locator(".react-flow__node").filter({ hasText: "Pump room lighting" })).toContainText("F1"); await expect(net.locator(".react-flow__edge")).toHaveCount(4);
+  await expect(list.getByRole("heading", { name: "Outgoing circuits (3)" })).toBeVisible(); await noOverflow(page);
+  await list.getByLabel("Filter outgoing circuits").fill("heater"); await expect(list.getByRole("listitem")).toHaveCount(1); await expect(list.getByRole("heading")).toHaveText("Outgoing circuits (3)");
+  await net.getByText("Pump room lighting").click(); await expect(d.getByRole("heading", { name: "F1" })).toBeVisible(); await expect(page).toHaveURL(/root=UT-DPG\.3/); await d.getByRole("button", { name: "Close" }).click();
+  await net.getByText("UT-MDP").click(); await expect(page).toHaveURL(/root=UT-MDP/); await expect(list.getByLabel("Filter outgoing circuits")).toHaveValue(""); await expect(list).toContainText("03.LA001");
+});
+
+for (const width of [320, 1280]) test(`a main transformer is drawn before its panel, not verified, at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/equipment/TR-DP9.9?tab=electrical");
+  const net = page.getByTestId("network"), node = (t: string) => net.locator(".react-flow__node").filter({ hasText: t }), side = width < 600 ? "y" : "x";
+  await expect(node("TRF 3_2500kVA")).toContainText("Supply not verified"); await expect(net.locator(".react-flow__edge")).toHaveCount(2); await page.waitForTimeout(300);
+  const at = async (t: string) => (await node(t).boundingBox())![side]; expect(await at("TRF 3_2500kVA")).toBeLessThan(await at("TR-DP9.9")); expect(await at("TR-DP9.9")).toBeLessThan(await at("Heater"));
+  await expect(page.getByTestId("outgoing")).not.toContainText("TRF 3"); await expect(page.getByRole("heading", { name: "Outgoing circuits (1)" })).toBeVisible(); await noOverflow(page);
+  await net.getByRole("button", { name: "Open circuit +20.BA001 from TRF 3_2500kVA AF / Transfo T7369 to TR-DP9.9" }).click(); await expect(page.getByRole("dialog").getByText("Supply not verified")).toBeVisible();
+});
+
+for (const width of [320, 1280]) test(`panels that feed each other share one line inside the map at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/network?root=SYNC-9");
+  const net = page.getByTestId("network"), card = net.locator(".react-flow__node").filter({ hasText: "TR-DP9.7" }), lines = net.locator(".react-flow__edge-path");
+  await expect(card).toContainText("→ +11.BA001"); await expect(card).toContainText("← 01.BA001"); await expect(lines).toHaveCount(3); await expect(net.locator(".react-flow__node").filter({ hasText: "GEN1" })).toContainText("Supply not verified"); await expect(net.locator(".react-flow__edge-path[marker-start][marker-end]")).toHaveCount(1); await page.waitForTimeout(300);
+  const f = (await net.boundingBox())!; for (const l of await lines.all()) { const b = (await l.boundingBox())!; expect(b.x).toBeGreaterThanOrEqual(f.x); expect(b.x + b.width).toBeLessThanOrEqual(f.x + f.width); }
+  await net.getByRole("button", { name: "Open circuit 01.BA001 from SYNC-9 to TR-DP9.7" }).click(); await expect(page.getByRole("dialog").getByRole("heading", { name: "01.BA001" })).toBeVisible();
+});
+
+for (const width of [320, 1280]) test(`the spare transformer is marked as standby supply at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/equipment/TR-DP9.6?tab=electrical");
+  const net = page.getByTestId("network"); await expect(net.locator(".react-flow__node").filter({ hasText: "TR-DPS" })).toContainText("Standby supply");
+  await expect(net.locator(".react-flow__edge-path")).toHaveAttribute("style", /dasharray/);
+  await expect(page.getByRole("listitem").filter({ hasText: "Standby supply" })).toHaveCount(2); await expect(page.getByRole("heading", { name: "Outgoing circuits (0)" })).toBeVisible();
+});
+
+test("Verify sits beside Not yet verified, asks for evidence and is for administrators only", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "administrator"); await page.goto("/equipment/TR-DP1.1?tab=electrical");
+  const box = page.getByRole("dialog"), confirm = async (reason: string) => { await expect(box.last().getByRole("button", { name: "Mark verified" })).toBeDisabled(); await box.last().getByLabel("Reason or evidence").last().fill(reason); await box.last().getByRole("button", { name: "Mark verified" }).click(); };
+  await page.getByRole("button", { name: "Verify this equipment" }).click(); await noOverflow(page); await box.getByRole("button", { name: "Cancel" }).click(); await expect(box).toHaveCount(0); await expect(page.getByText("Not yet verified")).toBeVisible();
+  await page.getByRole("button", { name: "Verify this equipment" }).click(); await confirm("Nameplate"); await expect(box).toHaveCount(0); await expect(page.getByText("Verified", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: /^Verify/ })).toHaveCount(0);
+  await page.goto("/equipment/TR-DP1.1"); await page.getByRole("button", { name: "Verify location" }).click(); await expect(box).toContainText("UTB-Y1-5.5-LVR"); await confirm("Site visit"); await expect(page.getByText("Nobody has confirmed it on site yet")).toHaveCount(0); await expect(page.getByText("UTB-Y1-5.5-LVR").first()).toBeVisible();
+  await page.goto("/equipment/SYNC-9?tab=electrical"); await page.getByRole("button", { name: "02.BA001", exact: true }).click(); await box.getByRole("button", { name: "Verify this circuit" }).click(); await confirm("Label on panel"); await expect(box).toHaveCount(1); await expect(box.getByText("Verified", { exact: true })).toBeVisible();
+  for (const role of ["engineer", "viewer"]) { await page.context().clearCookies(); await signIn(page, role); await page.goto("/equipment/UT-DPG.3"); await expect(page.getByText("Not yet verified").first()).toBeVisible(); await expect(page.getByRole("button", { name: /^Verify/ })).toHaveCount(0); }
+});
+
+for (const width of [320, 1280]) test(`locations lead from building to square to panel at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations");
+  await page.getByRole("button", { name: /^Y1, level \+5\.5 m: 2 items/ }).click(); await expect(page.getByRole("heading", { name: "Low voltage room" })).toBeVisible(); await noOverflow(page);
+  await page.getByRole("listitem").getByRole("link", { name: /^UT-MDP/ }).click(); await expect(page).toHaveURL(/equipment\/UT-MDP/); await page.getByRole("link", { name: "UTB-Y1-5.5-LVR" }).first().click(); await expect(page.getByRole("heading", { name: "Zone Y1, level +5.5 m" })).toBeVisible();
+  await page.getByRole("button", { name: /^Furnace building 20/ }).click(); await expect(page.getByText("No equipment is recorded in this building yet.")).toBeVisible();
+});
+
+for (const width of [320, 1280]) test(`a registered transformer leads to its panel and back at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/network?root=TR-DP9.5");
+  const net = page.getByTestId("network"), node = (t: string) => net.locator(".react-flow__node").filter({ hasText: t }), side = width < 600 ? "y" : "x";
+  await expect(net.locator(".react-flow__edge")).toHaveCount(2); await expect(net).not.toContainText("Supply not verified"); await expect(page.getByText(/linked to their panels by the register/)).toBeVisible(); await page.waitForTimeout(300);
+  expect((await node("TR 9.5").boundingBox())![side]).toBeLessThan((await node("TR-DP9.5").boundingBox())![side]); await noOverflow(page);
+  await net.getByRole("button", { name: "Open circuit +20.BA001 from TR 9.5 to TR-DP9.5" }).click(); const d = page.getByRole("dialog"); await expect(d.getByText("Documented, not verified")).toBeVisible(); await expect(d.getByText(/same serial number for TR 9.5/)).toBeVisible(); await d.getByRole("button", { name: "Close" }).click();
+  await node("TR 9.5").getByText("TR 9.5", { exact: true }).click(); await expect(page).toHaveURL(/root=TR(\+|%20)9\.5/); await expect(page.getByRole("heading", { name: "Outgoing circuits (1)" })).toBeVisible(); await expect(page.getByTestId("outgoing")).toContainText("TR-DP9.5");
+});
+
+for (const width of [320, 1280]) test(`the 3D model leads from the dashboard to a floor at ${width} px`, async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/");
+  const model = page.getByTestId("site-model"), canvas = model.locator("canvas"); await expect(model).toHaveAttribute("data-ready", "true"); await expect(page.getByText(/^Schematic\. Only the level heights are to scale/)).toBeVisible(); await noOverflow(page);
+  for (const b of await model.locator("button").all()) await expect(b).toBeVisible();
+  await model.getByRole("button", { name: "3D model: Utility building" }).click(); await expect(page).toHaveURL(/locations\?building=UTB/); await expect(model).toHaveAttribute("data-ready", "true"); await expect(canvas).toHaveCount(1);
+  await page.waitForTimeout(700); const before = await canvas.screenshot(); await page.getByRole("button", { name: "Turn left" }).click(); await page.waitForTimeout(200); expect((await canvas.screenshot()).equals(before)).toBe(false); await page.getByRole("button", { name: "Whole view" }).click(); await page.waitForTimeout(700);
+  // Looks for a floor with equipment the way a person does: by selecting spots in the picture.
+  const box = (await canvas.boundingBox())!;
+  search: for (let y = 0.25; y < 0.8; y += 0.05) for (let x = 0.15; x < 0.9; x += 0.08) { await canvas.click({ position: { x: box.width * x, y: box.height * y }, force: true }); if (/level=/.test(page.url())) break search; }
+  await expect(page).toHaveURL(/building=UTB&zone=Y\d&level=/); await expect(page.getByRole("heading", { name: /^Zone Y\d, level/ })).toBeVisible(); await noOverflow(page); expect(errors).toEqual([]);
+});
+
+/** Ticks entries in a dropdown list of the 3D model, then closes it. */
+async function choose(page: Page, list: "Buildings" | "Levels", ...entries: string[]) {
+  await page.getByRole("button", { name: new RegExp(`^${list}: `) }).click(); const menu = page.getByRole("menu");
+  for (const name of entries) await menu.getByRole("menuitemcheckbox", { name, exact: true }).click();
+  await page.keyboard.press("Escape"); await expect(menu).toHaveCount(0);
+}
+for (const width of [320, 1280]) test(`the level list shows one floor with its panels at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/");
+  const model = page.getByTestId("site-model"), list = page.getByRole("button", { name: /^Levels: / }); await expect(model).toHaveAttribute("data-ready", "true"); await expect(list).toHaveText("All levels"); await expect(model.getByRole("link")).toHaveCount(0);
+  const frame = (await model.boundingBox())!, corner = (await list.boundingBox())!; expect(frame.x + frame.width - corner.x - corner.width).toBeLessThan(16); expect(corner.y - frame.y).toBeLessThan(16); expect(corner.y).toBeGreaterThanOrEqual(frame.y);
+  await list.click(); await expect(page.getByRole("menuitemcheckbox")).toHaveText(["All levels", "-3.7 m", "0.0 m", "+5.5 m", "+9.0 m"]); await expect(page.getByRole("menuitemcheckbox", { name: "All levels" })).toBeChecked(); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/list-${width}.png` }); await page.keyboard.press("Escape");
+  await choose(page, "Levels", "+5.5 m"); await expect(list).toHaveText("+5.5 m"); await expect(model.locator("a")).toHaveText(["TR-DP1.1", "UT-MDP"]); await noOverflow(page);
+  await choose(page, "Levels", "0.0 m"); await expect(list).toHaveText("2 levels"); await expect(model.locator("a")).toHaveCount(3); await choose(page, "Levels", "+5.5 m"); await expect(model.locator("a")).toHaveText(["UT-DPG.3"]);
+  await page.waitForTimeout(600); const before = await model.locator("canvas").screenshot(); await page.getByRole("button", { name: "Zoom in" }).click(); await page.waitForTimeout(200); expect((await model.locator("canvas").screenshot()).equals(before)).toBe(false);
+  await model.getByRole("link", { name: "UT-DPG.3" }).click(); await expect(page).toHaveURL(/equipment\/UT-DPG\.3/);
+});
+
+for (const width of [320, 1280]) test(`the 3D model shows chosen buildings and can be moved at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1100 }); await signIn(page, "viewer"); await page.goto("/");
+  const model = page.getByTestId("site-model"), canvas = model.locator("canvas"), names = model.locator("button"); await expect(model).toHaveAttribute("data-ready", "true");
+  const all = await names.count(); expect(all).toBeGreaterThanOrEqual(3);
+  await choose(page, "Buildings", "Utility building"); await expect(names).toHaveText(["Utility building"]); await choose(page, "Buildings", "Furnace building 10"); await expect(names).toHaveCount(2); await noOverflow(page);
+  await choose(page, "Levels", "+5.5 m"); await expect(model.locator("a")).toHaveText(["TR-DP1.1", "UT-MDP"]); await choose(page, "Buildings", "Utility building"); await expect(model.locator("a")).toHaveCount(0);
+  await choose(page, "Buildings", "All buildings"); await expect(names).toHaveCount(all); await choose(page, "Levels", "All levels"); await choose(page, "Buildings", "Utility building"); await page.waitForTimeout(700);
+  // The name of the building travels with the picture.
+  const at = async () => { await page.waitForTimeout(250); return (await names.first().boundingBox())!; }, start = await at(); await page.getByRole("button", { name: "Move right" }).click(); const right = await at(); expect(right.x).toBeGreaterThan(start.x + 5);
+  await page.getByRole("button", { name: "Move down" }).click(); expect((await at()).y).toBeGreaterThan(right.y + 5); await page.getByRole("button", { name: "Move up" }).click(); await page.getByRole("button", { name: "Move left" }).click(); expect(Math.abs((await at()).x - start.x)).toBeLessThan(2);
+  await page.getByRole("button", { name: "Drag turns" }).click(); await canvas.scrollIntoViewIfNeeded(); const from = await at(), box = (await canvas.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height * 0.8;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 30, y - 25, { steps: 5 }); await page.mouse.up(); const to = await at(); expect(to.x - from.x).toBeGreaterThan(10); expect(from.y - to.y).toBeGreaterThan(8); await expect(page).toHaveURL(/\/$/);
+});
+
+test("an administrator places panels on walls and sets the compass; everyone chooses how to read it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1100 }); await signIn(page, "administrator"); await page.goto("/locations?building=UTB&zone=Y1&level=5.5");
+  const place = page.getByRole("group", { name: "Place on a wall" }), row = (id: string) => page.getByRole("listitem").filter({ hasText: id }), directions = page.getByRole("group", { name: "Directions" });
+  await expect(place).toContainText("left is the Batch house side"); await expect(place.getByRole("button", { name: "Left", exact: true })).toBeDisabled(); await expect(directions.getByRole("button", { name: "Compass" })).toBeDisabled();
+  await page.getByLabel("Tick TR-DP1.1").check(); await page.getByLabel("Tick UT-MDP").check(); await expect(place).toContainText("2 ticked"); await expect(place.getByRole("button", { name: "Left", exact: true })).toBeDisabled();
+  await place.getByLabel("Reason or evidence").fill("Seen on site"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/place.png`, fullPage: true }); await place.getByRole("button", { name: "Left", exact: true }).click();
+  await expect(row("UT-MDP")).toContainText("Left wall"); await expect(row("TR-DP1.1")).toContainText("Left wall"); await expect(page.getByText("placed on a wall")).toContainText("2 placed on a wall or in the corridor"); await expect(place).toContainText("Saved.");
+  await page.getByText("Set the compass").click(); await page.getByLabel("Compass reading (degrees)").fill("270"); await expect(page.getByText("Front faces east, Back faces west, Left faces south, Right faces north.")).toBeVisible();
+  const form = page.locator("form").filter({ has: page.getByLabel("Compass reading (degrees)") }); await form.getByLabel("Reason or evidence").fill("Phone compass"); await form.getByRole("button", { name: "Save compass" }).click(); await expect(page.getByText("Compass: 270° at the round-about")).toBeVisible();
+  await directions.getByRole("button", { name: "Compass" }).click(); await expect(row("UT-MDP")).toContainText("South (left) wall"); await page.getByRole("group", { name: "See from" }).getByRole("button", { name: "East (front)" }).click();
+  await page.reload(); await expect(row("UT-MDP")).toContainText("South (left) wall"); await page.goto("/equipment/UT-MDP"); await expect(page.getByRole("main")).toContainText("South (left)");
+  await page.context().clearCookies(); await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB&zone=Y1&level=5.5"); await expect(row("UT-MDP")).toContainText("South (left) wall"); await expect(page.getByRole("checkbox")).toHaveCount(0); await expect(page.getByText("Compass: 270°")).toHaveCount(0); await noOverflow(page);
+  await directions.getByRole("button", { name: "Walls" }).click(); await expect(row("UT-MDP")).toContainText("Left wall"); await expect(page.getByTestId("site-model").locator("svg")).toContainText("FLBR");
+});
+
+for (const width of [320, 1280]) test(`the 3D model zooms to the chosen square at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB"); const model = page.getByTestId("site-model"), names = model.locator("a"); await expect(model).toHaveAttribute("data-ready", "true"); await expect(names).toHaveCount(0);
+  const middle = async (id: string) => { await page.waitForTimeout(700); const a = (await model.boundingBox())!, b = (await model.getByRole("link", { name: id }).boundingBox())!; expect(Math.abs(b.x + b.width / 2 - a.x - a.width / 2)).toBeLessThan(a.width * 0.35); };
+  await page.getByRole("button", { name: /^Y1, level \+5\.5 m/ }).click(); await expect(names).toHaveText(["TR-DP1.1", "UT-MDP"]); await middle("UT-MDP"); await page.getByRole("button", { name: "Zoom in" }).click(); await page.getByRole("button", { name: "Zoom in" }).click(); await middle("UT-MDP");
+  await page.getByRole("button", { name: /^Y3, level 0\.0 m/ }).click(); await expect(names).toHaveText(["UT-DPG.3"]); await middle("UT-DPG.3"); await expect(names).toBeVisible(); await page.getByRole("group", { name: "See from" }).getByRole("button", { name: "Front" }).click(); await middle("UT-DPG.3"); await expect(names).toBeVisible();
+  await page.getByRole("button", { name: "Whole view" }).click(); await page.waitForTimeout(700); await expect(model.getByText("Y1", { exact: true })).toBeVisible(); await noOverflow(page);
+});
+
+test("ratings from the function text fill empty fields", async ({ page }) => {
+  await signIn(page, "viewer"); await page.goto("/equipment/TR%209.5"); const fact = (name: string) => page.getByRole("main").locator("dl > div").filter({ has: page.locator("dt", { hasText: name }) });
+  await expect(fact("Voltage")).toContainText("26/0.4 kV"); await expect(fact("Power stated in the register")).toContainText("2500 kVA");
+});
+
+for (const width of [320, 1280]) test(`add, duplicate and rename equipment at ${width} px`, async ({ page }) => {
+  const box = page.getByRole("dialog"), id = `F10-T${width}`; await page.setViewportSize({ width, height: 900 }); await signIn(page, "administrator");
+  await page.goto("/locations?building=F10"); await page.goto("/equipment"); await page.getByRole("button", { name: "New equipment" }).click(); await box.getByLabel("Identifier").fill(id); await box.getByLabel("Location code").fill("F10-A3-9.0"); await box.getByLabel("Place in words").fill(`Level 9.0 | Near lift L${width}`); await box.getByLabel("Wall").selectOption("left"); await noOverflow(page); await box.getByRole("button", { name: "Add equipment" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(id); await expect(page.getByRole("main")).toContainText(`Near lift L${width}`);
+  await page.getByRole("button", { name: "Duplicate" }).click(); await expect(box.getByRole("button", { name: "Add equipment" })).toBeDisabled(); await expect(box).toContainText("Give the copy its own identifier"); await expect(box.getByLabel("Location code")).toHaveValue("F10-A3-9.0"); await box.getByLabel("Identifier").fill(`${id}-B`); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/dup-${width}.png` }); await box.getByRole("button", { name: "Add equipment" }).click(); await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${id}-B`);
+  await page.goto("/locations?building=F10&zone=A3&level=9"); const model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true"); await page.getByRole("button", { name: "Edit", exact: true }).click(); await page.waitForTimeout(700);
+  const name = model.getByRole("button", { name: `Edit ${id}-B`, exact: true }); for (let i = 0; i < 4 && !await name.isVisible(); i++) { await page.getByRole("button", { name: "Zoom in" }).click(); await page.waitForTimeout(200); } await name.click();
+  await box.getByLabel("Identifier").fill(`${id}-C`); await expect(box).toContainText("stays as an alias"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/rename-${width}.png` }); await box.getByLabel("Reason or evidence").fill("New label"); await box.getByRole("button", { name: "Save changes" }).click(); await expect(box).toHaveCount(0); await expect(model.getByRole("button", { name: `Edit ${id}-C`, exact: true })).toHaveCount(1); await noOverflow(page);
+  await page.goto(`/search?q=${encodeURIComponent(`lift L${width}`)}`); const room = page.getByRole("link", { name: new RegExp(`Near lift L${width}.*2 items`) }); await expect(room).toBeVisible(); await noOverflow(page); await room.click(); await expect(page.getByRole("heading", { name: "Zone A3, level +9.0 m" })).toBeVisible();
+  await page.goto(`/equipment/${id}-B`); await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${id}-C`); await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/equipment"); await expect(page.getByText(/items$/)).toBeVisible(); await expect(page.getByRole("button", { name: "New equipment" })).toHaveCount(0); await page.goto(`/equipment/${id}`); await expect(page.getByRole("heading", { level: 1 })).toHaveText(id); await expect(page.getByRole("button", { name: "Duplicate" })).toHaveCount(0);
+});
+
+for (const width of [320, 1280]) test(`all places shows the whole site at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB"); const tabs = page.getByRole("navigation", { name: "Buildings" }), model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true");
+  await expect(tabs.getByText("Other places")).toHaveCount(0); await tabs.getByRole("button", { name: /^All places/ }).click(); await expect(tabs.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true"); await expect(page).toHaveURL(/building=all/);
+  // The total is the sum of the rows and the number on the tab, and the model shows more than one building.
+  const table = page.getByRole("table", { name: "Number of items per building" }), numbers = (await table.locator("tbody td:nth-of-type(1)").allInnerTexts()).map(Number), total = numbers.reduce((a, b) => a + b, 0); expect(numbers.length).toBeGreaterThan(1); await expect(table.locator("tfoot td").first()).toHaveText(String(total)); await expect(tabs.getByRole("button", { name: /^All places/ })).toHaveText(`All places ${total}`);
+  await expect(model.getByRole("button", { name: "3D model: Utility building" })).toBeAttached(); await expect(page.getByRole("button", { name: "Buildings: All buildings" })).toBeVisible(); await noOverflow(page);
+  await table.getByRole("button", { name: "Utility building" }).click(); await expect(page).toHaveURL(/building=UTB/); await expect(page.getByRole("heading", { level: 2, name: "Utility building" })).toBeVisible();
+  // Old links to places without a building still lead somewhere useful.
+  await page.goto("/locations?building=none&zone=none&level=none"); await expect(page.getByRole("heading", { level: 2, name: "All places" })).toBeVisible();
+});
+
+for (const width of [700, 1280, 1920]) test(`every page uses the full width at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 }); await signIn(page, "administrator"); const model = page.getByTestId("site-model"), menu = width >= 1024 ? 240 : 0;
+  await page.goto("/"); await expect(model).toHaveAttribute("data-ready", "true"); const box = (await model.boundingBox())!;
+  for (const gap of [box.x - menu, width - box.x - box.width]) { expect(gap).toBeGreaterThan(20); expect(gap).toBeLessThan(65); }
+  for (const url of ["/", "/equipment", "/equipment/UT-DPG.3", "/locations?building=UTB", "/rooms", "/network", "/faults", "/documents", "/circuits", "/imports", "/admin"]) {
+    await page.goto(url); await expect(page.getByRole("heading", { level: 1 })).toBeVisible(); const cards = page.locator("main section.bg-card"); await expect(cards.first()).toBeVisible();
+    await expect.poll(async () => cards.evaluateAll((l) => { const r = l.map((e) => e.getBoundingClientRect()).filter((b) => b.width); return [Math.min(...r.map((b) => b.left)), innerWidth - Math.max(...r.map((b) => b.right))].map(Math.round); }), { message: url }).toEqual([menu + 24, 24]); await noOverflow(page);
+  }
+  // On Locations the building stands beside the model, and under it on a small screen.
+  await page.goto("/locations?building=UTB"); const card = async (name: string) => (await page.locator("main section", { has: page.getByRole("heading", { level: 2, name, exact: true }) }).boundingBox())!; await expect(model).toHaveAttribute("data-ready", "true");
+  const left = await card("3D model"), right = await card("Utility building"); if (width >= 1100) { expect(right.y).toBe(left.y); expect(right.x).toBeGreaterThan(left.x + left.width); } else expect(right.y).toBeGreaterThan(left.y + left.height);
+  // The chosen square opens straight under the building, in the same column.
+  await page.goto("/locations?building=UTB&zone=Y1&level=5.5"); const square = await card("Zone Y1, level +5.5 m"), above = await card("Utility building"); expect(Math.round(square.x)).toBe(Math.round(above.x)); expect(Math.round(square.y - above.y - above.height)).toBe(16); await noOverflow(page);
+});
+
+for (const width of [320, 1280]) test(`make a room, put panels in it by number, and see it in 3D at ${width} px`, async ({ page }) => {
+  const box = page.getByRole("dialog"), model = page.getByTestId("site-model"), n = String(width), name = `Pump room ${n}`, level = width === 320 ? "9" : "5.5", levelName = width === 320 ? "+9.0 m" : "+5.5 m"; await page.setViewportSize({ width, height: 900 }); await signIn(page, "administrator");
+  await page.goto("/rooms"); await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zones & Rooms"); await page.getByRole("button", { name: /^Furnace building 20/ }).click(); await page.getByRole("button", { name: `Add room in A2, ${levelName}` }).click(); await box.getByLabel("Room name").fill(name); await expect(box.getByLabel("Building")).toHaveValue("F20"); await expect(box.getByLabel("Zone").first()).toHaveValue("A2"); await expect(box.getByLabel("Level")).toHaveValue(level); await expect(box.getByRole("button", { name: "Add room" })).toBeDisabled(); await box.getByRole("combobox", { name: /^Wall/ }).selectOption("back"); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/room-${n}.png` }); await box.getByRole("button", { name: "Add room" }).click(); await expect(box).toHaveCount(0); await expect(page.getByRole("link", { name })).toBeVisible();
+  const room = box.getByRole("combobox", { name: /^Room/ }), wall = box.getByRole("combobox", { name: /^Wall/ }), position = box.getByRole("combobox", { name: /^Position/ });
+  for (const [id, at] of [["B", "2"], ["A", "1"]] as const) { await page.goto("/equipment"); await page.getByRole("button", { name: "New equipment" }).click(); await box.getByLabel("Identifier").fill(`R${n}-${id}`); await expect(wall).toBeDisabled(); await room.selectOption({ label: name }); await expect(wall).toHaveValue("back"); await expect(position.locator("option[value='2']")).toHaveText(id === "A" ? `2 (R${n}-B)` : "2"); await position.selectOption(at); await noOverflow(page); await box.getByRole("button", { name: "Add equipment" }).click(); await expect(page.getByRole("heading", { level: 1 })).toHaveText(`R${n}-${id}`); await expect(page.getByRole("main")).toContainText(name); }
+  await page.goto(`/locations?building=F20&zone=A2&level=${level}`); await expect(model).toHaveAttribute("data-ready", "true"); await expect(model.locator("a")).toHaveText([`2R${n}-B`, `1R${n}-A`].sort((a, b) => a.slice(1).localeCompare(b.slice(1)))); await expect(model.getByText(name)).toHaveCount(1); await expect(page.getByText("Back wall, 1")).toBeVisible(); await noOverflow(page);
+  // From the round-about the back wall is seen head on, so 1 is left of 2.
+  await page.getByRole("group", { name: "See from" }).getByRole("button", { name: "Front" }).click(); await page.waitForTimeout(700); if (process.env.SHOT) await model.screenshot({ path: `${process.env.SHOT}/room3d-${n}.png` }); const x = async (id: string) => (await model.getByRole("link", { name: `R${n}-${id}`, includeHidden: true }).boundingBox())!.x; expect(await x("A")).toBeLessThan(await x("B"));
+  await page.getByRole("button", { name: "Edit", exact: true }).click(); const tag = model.getByRole("button", { name: `Edit R${n}-A`, exact: true }); for (let i = 0; i < 4 && !await tag.isVisible(); i++) { await page.getByRole("button", { name: "Zoom in" }).click(); await page.waitForTimeout(200); } await tag.click(); await position.selectOption("4"); await box.getByLabel("Reason or evidence").fill("Seen"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/editroom-${n}.png` }); await box.getByRole("button", { name: "Save changes" }).click(); await expect(box).toHaveCount(0); await expect(page.getByText("Back wall, 4")).toBeVisible();
+  await page.goto(`/search?q=${encodeURIComponent(name)}`); await expect(page.getByRole("link", { name: new RegExp(`${name}.*2 items`) })).toBeVisible();
+  // On the page itself: a panel goes onto another wall, with the next free number.
+  await page.goto("/rooms?building=F20"); await expect(page.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0); const back = page.getByRole("region", { name: `Back wall of ${name}` }), side = page.getByRole("region", { name: `Left wall of ${name}` }); await expect(back.getByRole("listitem")).toHaveText([`2R${n}-B`, `4R${n}-A`]); await expect(side).toContainText("No panels");
+  await side.getByRole("button", { name: /^Add a panel/ }).click(); await box.getByLabel("Panel").selectOption({ label: `R${n}-A` }); await expect(position).toHaveValue("1"); await box.getByLabel("Reason or evidence").fill("Seen"); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/panel-${n}.png` }); await box.getByRole("button", { name: "Put on this wall" }).click(); await expect(box).toHaveCount(0); await expect(side.getByRole("listitem")).toHaveText([`1R${n}-A`]); await expect(back.getByRole("listitem")).toHaveText([`2R${n}-B`]); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zones-${n}.png`, fullPage: true });
+  // The corridor, seen from the entrance, and back to the wall.
+  const aisle = page.getByRole("region", { name: `Corridor of ${name}` }); await expect(aisle).toContainText("No panels"); await aisle.getByRole("button", { name: /^Add a panel/ }).click(); await box.getByLabel("Panel").selectOption({ label: `R${n}-B` }); const part = box.getByRole("combobox", { name: /^Part of the corridor/ }); await expect(part.locator("option")).toHaveText(["Front (near end)", "Center", "Back (far end)", "Left side", "Right side"]);
+  await part.selectOption("corridor_left"); await expect(box).toContainText("facing this side of the corridor"); await box.getByLabel("Reason or evidence").fill("Seen"); await noOverflow(page); await box.getByRole("button", { name: "Put in the corridor" }).click(); await expect(box).toHaveCount(0); await expect(aisle.getByRole("group", { name: "Corridor left" }).getByRole("listitem")).toHaveText([`1R${n}-B`]); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/aisle-${n}.png`, fullPage: true });
+  await page.goto(`/locations?building=F20&zone=A2&level=${level}`); await expect(page.getByText("Corridor left, 1")).toBeVisible(); const bulk = page.getByRole("group", { name: "Place on a wall or in the corridor" }); await page.getByLabel(`Tick R${n}-B`).check(); await bulk.getByLabel("Reason or evidence").fill("Seen"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/bulk-${n}.png`, fullPage: true }); await bulk.getByRole("button", { name: "Corridor back" }).click(); await expect(page.getByText("Corridor back", { exact: true })).toBeVisible(); await noOverflow(page);
+  await page.goto("/rooms?building=F20");
+  // A panel from elsewhere comes along with its place.
+  await side.getByRole("button", { name: /^Add a panel/ }).click(); await box.getByLabel("Panel").selectOption({ label: "UT-DPG.3" }); await expect(box).toContainText("Moves it to Furnace building 20, zone A2"); await expect(position).toHaveValue("2"); await box.getByRole("button", { name: "Cancel" }).click(); await noOverflow(page); await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/rooms?building=F20"); await expect(page.getByRole("link", { name })).toBeVisible(); await expect(page.getByRole("button", { name: /^Add |^Edit|^Make / })).toHaveCount(0); await expect(page.getByRole("region", { name: `Front wall of ${name}` })).toHaveCount(0);
+});

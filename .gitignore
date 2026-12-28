@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.data/
+uploads/
+backups/
+.dev-credentials.json
+test-results/
+playwright-report/
+*.log
+.DS_Store
+# Plant data and keys never go to GitHub
+checklists/
+*.pem
+*.key
+*.gz
+.vercel/

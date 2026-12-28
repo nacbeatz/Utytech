@@ -1,0 +1,39 @@
+# Set in .env.production (never commit it): APP_ORIGIN, JWT_SECRET, MONGO_ROOT_PASSWORD, MONGODB_URI, TLS_DIR.
+# See docs/deployment.md.
+services:
+  mongo:
+    image: mongo:8.2
+    # A keyfile is required for a replica set with authentication.
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/run/mongo/keyfile"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD}
+    volumes: ["mongo:/data/db", "${MONGO_KEYFILE:?set MONGO_KEYFILE}:/run/mongo/keyfile:ro"]
+    networks: [data]
+    restart: unless-stopped
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: ${MONGODB_URI:?set MONGODB_URI}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN}
+      API_HOST: 0.0.0.0
+      API_PORT: "4100"
+      UPLOAD_DIR: /data/uploads
+      TRUST_PROXY_HOPS: "1"
+    volumes: ["uploads:/data/uploads"]
+    networks: [data, edge]
+    depends_on: [mongo]
+    restart: unless-stopped
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    ports: ["80:8080", "443:8443"]
+    volumes: ["${TLS_DIR:?set TLS_DIR}:/run/tls:ro"]
+    networks: [edge]
+    depends_on: [api]
+    restart: unless-stopped
+networks:
+  data: { internal: true }
+  edge: {}
+volumes: { mongo: {}, uploads: {} }
