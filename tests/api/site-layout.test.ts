@@ -99,6 +99,13 @@ describe("3D model layout", () => {
     const bridge = siteLayout({ ...map, buildings: [{ code: "F10", name: "F10", zones, levels: [0] }] }).links.filter((l) => l.x > two.x - two.w && l.x < two.x && l.z < one.z); expect(bridge).toHaveLength(1); expect(bridge[0]!.z).toBeLessThan(two.z + two.d / 2); expect(bridge[0]!.z).toBeGreaterThan(two.z);
     expect(zoneTitle("F10", "A2-2")).toBe("A2-2, Cold End"); expect(zoneTitle("F20", "A2-2")).toBe("A2-2");
   });
+  it("draws only the levels that a zone has", () => {
+    const zones = ["A1", "A2-1", "A2-2"], full = { code: "F10", name: "F10", zones, levels: [9, 5.5, 0] }, s = siteLayout({ ...map, rooms: [], items: [], buildings: [{ ...full, zoneLevels: { A1: [0] } }] }), b = s.blocks[0]!, a1 = s.cells.find((c) => c.id === "F10|A1|0")!;
+    expect(s.cells.map((c) => c.id).sort()).toEqual(["F10|A1|0", ...["A2-1", "A2-2"].flatMap((z) => [0, 5.5, 9].map((l) => `F10|${z}|${l}`))].sort());
+    // Low posts at the end of A1, high ones from its border with A2-1 on. The names of the levels stand at the end of what has them.
+    expect(b.posts.map((p) => p.top)).toEqual([2.5, 9, 9]); expect(b.posts[1]!.z).toBeCloseTo(a1.z - a1.d / 2); expect(b.ends[0]).toBeCloseTo(a1.z - a1.d / 2); expect(b.ends[2]).toBeCloseTo(a1.z + a1.d / 2);
+    expect(siteLayout({ ...map, rooms: [], items: [], buildings: [full] }).blocks[0]!.posts.map((p) => p.top)).toEqual([9, 9]);
+  });
   it("draws a room in the middle as a square, clear of everything else", () => {
     const room = (wall: MapRoom["wall"], k = 1): MapRoom => ({ _id: `${wall}${k}`, name: `${wall}${k}`, building: "F10", buildingName: "F", zone: "A2-2", levelM: 5.5, wall, revision: 0 }), one = furnish({ items: Array.from({ length: 9 }, () => ({ roomId: "middle1", wall: null, position: null })), rooms: [room("middle")], w: 35, d: 23 }), r = one.rooms[0]!;
     expect(r.w).toBeCloseTo(r.d); expect(r.w).toBeGreaterThan(10); expect(r.x).toBeCloseTo(0); expect(r.z).toBeCloseTo(0); expect(one.corridor).toBeNull(); clear(one.boxes); inside(one.boxes, r);

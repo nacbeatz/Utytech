@@ -84,7 +84,9 @@ export async function locationMap() {
   const items = list.filter((e) => e.locationId).map(({ locationId, locationVerified, wall, position, roomId, ...e }: any) => { const at = placeOf(locationId); return { ...e, wall: wall ?? null, position: position ?? null, roomId: roomId ?? null, verified: locationVerified, ...at, place: roomName.get(String(roomId)) ?? at.place }; });
   const names = LOCATION_CONVENTION.buildings, used = new Set(items.map((i) => i.building)), sorted = <T,>(own: T[], found: (T | null)[], by: (a: T, b: T) => number) => [...new Set([...own, ...found.filter((v): v is T => v !== null)])].sort(by);
   const codes: (string | null)[] = [...Object.keys(SITE_GRID), ...Object.keys(names).filter((c) => !SITE_GRID[c] && used.has(c)), ...(used.has(null) ? [null] : [])];
-  return { missing, items, rooms, buildings: codes.map((code) => { const own = items.filter((i) => i.building === code), g = code ? SITE_GRID[code] : undefined; return { code, name: code ? names[code] ?? code : "Other places", zones: sorted(g?.zones ?? [], [...own, ...rooms.filter((r) => r.building === code)].map((i) => i.zone as string | null), (a, b) => a.localeCompare(b)), levels: sorted(g?.levels ?? [], own.map((i) => i.levelM as number | null), (a, b) => b - a) }; }) };
+  return { missing, items, rooms, buildings: codes.map((code) => { const own = items.filter((i) => i.building === code), g = code ? SITE_GRID[code] : undefined; return { code, name: code ? names[code] ?? code : "Other places", zones: sorted(g?.zones ?? [], [...own, ...rooms.filter((r) => r.building === code)].map((i) => i.zone as string | null), (a, b) => a.localeCompare(b)), levels: sorted(g?.levels ?? [], own.map((i) => i.levelM as number | null), (a, b) => b - a),
+    // What is recorded on another level of such a zone stays in sight.
+    zoneLevels: Object.fromEntries(Object.entries(g?.only ?? {}).map(([zone, levels]) => [zone, sorted(levels, [...own, ...rooms.filter((r) => r.building === code)].filter((i) => i.zone === zone).map((i) => i.levelM as number | null), (a, b) => b - a)])) as Record<string, number[]> }; }) };
 }
 
 export async function equipmentDetail(ref: string) {
@@ -339,7 +341,7 @@ export async function setWalls(b: z.output<typeof wallsSchema>, who: Actor) {
 /** Rooms exist only on floors that the site has. */
 async function roomFields(b: { name: string; building: string; zone: string | null; levelM: number; wall: string }, self: Types.ObjectId | null) {
   const at = (await locationMap()).buildings.find((x) => x.code === b.building);
-  if (!at || !at.levels.includes(b.levelM) || (at.zones.length ? !b.zone || !at.zones.includes(b.zone) : b.zone !== null)) throw new HttpError(400, "invalid_input", "This building has no such zone or level");
+  if (!at || !((b.zone && at.zoneLevels[b.zone]) || at.levels).includes(b.levelM) || (at.zones.length ? !b.zone || !at.zones.includes(b.zone) : b.zone !== null)) throw new HttpError(400, "invalid_input", "This building has no such zone or level");
   const key = [b.building, b.zone ?? "", b.levelM, idKey(b.name)].join("|"); if (await Room.exists({ key, _id: t({ $ne: self }) })) throw new HttpError(409, "room_exists", "This place already has a room with that name");
   return { key, name: b.name, building: b.building, buildingName: at.name, zone: b.zone, levelM: b.levelM, wall: b.wall };
 }

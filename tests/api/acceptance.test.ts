@@ -120,6 +120,8 @@ describe("specification §12 and §17", () => {
   it("sorts located equipment into buildings, zones and levels", async () => {
     const m = (await ctx.as("viewer").get("/locations/map").expect(200)).body, at = (id: string) => m.items.find((i: any) => i.equipmentId === id);
     expect(m.buildings.slice(0, 3).map((b: any) => [b.code, b.zones, b.levels])).toEqual([["UTB", ["Y1", "Y2", "Y3", "Y4"], [9, 5.5, 0, -3.7]], ["F10", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]], ["F20", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]]]);
+    // A1 has the ground floor only, but what the documents place higher stays in sight.
+    const high = m.items.filter((i: any) => i.building === "F10" && i.zone === "A1" && i.levelM !== 0).map((i: any) => i.levelM), f10 = m.buildings[1]; expect(f10.zoneLevels).toEqual({ A1: [...new Set([...high, 0])].sort((a: any, b: any) => b - a) }); expect(m.buildings[2].zoneLevels).toEqual({ A1: [0] }); expect(m.buildings[0].zoneLevels).toEqual({});
     expect(at("UT-MDP")).toMatchObject({ building: "UTB", zone: "Y1", levelM: 5.5, room: "LVR", place: "Low voltage room" }); expect(at("IN-UP")).toBeUndefined();
     expect(m.missing).toBe((await ctx.as("viewer").get("/equipment?location=missing")).body.total);
   });
@@ -323,6 +325,17 @@ describe("technical corrections", () => {
     const room = (await admin.post("/rooms").send({ name: "LV room", building: "UTB", zone: "Y1", levelM: 5.5, wall: "right", adopt: "Low voltage room" }).expect(201)).body; expect(room.count).toBe(2);
     const e = (await v.get("/equipment/UT-MDP")).body; expect(e).toMatchObject({ room: { name: "LV room" }, wall: null, position: null, location: { room: "LVR" } }); expect(e.provenance.roomId.note).toContain("Low voltage room");
     for (const i of before) await admin.patch(`/equipment/${i._id}`).send({ revision: i.revision + 1, reason: "cleanup", roomId: null }).expect(200); await admin.delete(`/rooms/${room._id}`).send({ revision: 0, reason: "cleanup" }).expect(204); expect((await v.get("/equipment/UT-MDP")).body).toMatchObject({ room: null, stated: { place: "Low voltage room" } });
+  });
+  it("a room needs a level that its zone has", async () => {
+    // The documents place panels higher in A1. Without them it has the ground floor only.
+    const admin = ctx.as("administrator"), levels = async () => (await admin.get("/locations/map")).body.buildings.find((b: any) => b.code === "F10").zoneLevels.A1, base = { name: "Level check", building: "F10", zone: "A1", wall: "back" };
+    const ids = (await admin.get("/locations/map")).body.items.filter((i: any) => i.building === "F10" && i.zone === "A1" && i.levelM !== 0).map((i: any) => i._id), before = await Promise.all(ids.map((id: string) => Equipment.findById(id).select("locationId").lean())) as any[];
+    for (const id of ids) await Equipment.updateOne({ _id: id }, { $set: { locationId: null } });
+    try {
+      expect(await levels()).toEqual([0]); for (const building of ["F10", "F20"]) for (const levelM of [9, 5.5]) expect((await admin.post("/rooms").send({ ...base, building, levelM })).status, `${building} ${levelM}`).toBe(400);
+      const room = (await admin.post("/rooms").send({ ...base, levelM: 0 }).expect(201)).body; expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, levelM: 9, revision: 0, reason: "x" })).status).toBe(400);
+      expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, zone: "A3", levelM: 9, revision: 0, reason: "x" })).status).toBe(200); await admin.delete(`/rooms/${room._id}`).send({ revision: 1, reason: "cleanup" }).expect(204);
+    } finally { for (const e of before) await Equipment.updateOne({ _id: e._id }, { $set: { locationId: e.locationId } }); }
   });
   it("a room can stand in the middle of its zone", async () => {
     const admin = ctx.as("administrator"), base = { name: "UPS room", building: "F10", zone: "A2-2", levelM: 5.5, wall: "corridor_center" }, room = (await admin.post("/rooms").send(base).expect(201)).body;
