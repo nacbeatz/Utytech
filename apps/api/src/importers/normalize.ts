@@ -176,7 +176,7 @@ export interface LocationCode { building: string; zone: string | null; levelM: n
 /** Site convention, kept as data so another site can supply its own table. Codes that do not fit are left undecoded. */
 export const LOCATION_CONVENTION = {
   pattern: /^([A-Z][A-Z0-9]{2})(?:-(?!\d+\.\d)([A-Z]\d?(?:\(\d(?:-\d)?\))?))?(?:-(-?\d+(?:\.\d+)?))?(?:-([A-Z0-9*]{2,3}))?$/,
-  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park" } as Record<string, string>,
+  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park" } as Record<string, string>,
   rooms: {
     LVR: "Low voltage room", FPR: "Fan Panel Room Right", FPL: "Fan Panel Room Left", VPR: "Vacuum Panel Room", FH1: "Forehearth 1", FH2: "Forehearth 2 zone", FH3: "Forehearth 3 zone", FH4: "Forehearth 4 zone",
     CPH: "Compressor hall", FUR: "Furnace", FRR: "Fan Room Right", FRL: "Fan Room Left", VCC: "Vacuum Corner", UPS: "UPS Room", GPR: "Ground Level Panel Room", UTR: "Utilities Technical Room", STR: "Safety Transformer Room",
@@ -209,6 +209,8 @@ export const SITE_HEADING = 90;
 /** Site owner (28/12/2026): zones Y in Utility and A in the furnace buildings, with these levels. Shown even where nothing is recorded yet. */
 export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = {
   UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] },
+  // Site owner (29/12/2026): panels stand in a room on its right side at 0.0. No zones are known.
+  AWH: { zones: [], levels: [0] },
 };
 /** The place in a register line, without the level, footnote marks and phrases that only say it is unknown. */
 export const placeText = (s: string | null | undefined) => { const v = (s ?? "").replace(/^Level [^|]*\|\s*/i, "").replace(/\s*\(\d+\)$/, "").trim(); return v && !/^(room not known|location not known|not on plans|not shown\b.*)$/i.test(v) ? v : null; };

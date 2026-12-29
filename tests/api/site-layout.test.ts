@@ -48,6 +48,12 @@ describe("3D model layout", () => {
     expect(at(13).x).toBeLessThan(cell("F10|A2").x - cell("F10|A2").w / 2); expect(at(13).x).toBeGreaterThan(cell("UTB|Y1").x + cell("UTB|Y1").w / 2); for (const n of [1, 6, 10, 16]) expect(at(n).x).toBeGreaterThan(cell("F10|A2").x + cell("F10|A2").w * 0.4);
     const inside = (n: number, c: string) => Math.abs(at(n).z - cell(c).z) < cell(c).d / 2; expect(inside(10, "F10|A1")).toBe(true); expect(inside(15, "F10|A2")).toBe(true);
   });
+  it("draws the warehouse once: as a building when it is in the list, otherwise as scenery", () => {
+    const wh = (m: SiteMap) => { const s = siteLayout(m); return { s, scenery: s.landmarks.find((l) => l.short === "WH"), cell: s.cells.find((c) => c.id === "AWH|none|0") }; };
+    const without = wh(map), withIt = wh({ ...map, buildings: [...map.buildings, { code: "AWH", name: "Automated warehouse", zones: [], levels: [0] }] });
+    expect(without.scenery).toBeDefined(); expect(without.cell).toBeUndefined(); expect(withIt.scenery).toBeUndefined(); expect(withIt.s.unplaced).toEqual([]);
+    expect(withIt.cell).toMatchObject({ x: without.scenery!.x, z: without.scenery!.z, w: without.scenery!.w, d: without.scenery!.d });
+  });
   it("never lets two buildings overlap", () => {
     for (const a of blocks) for (const b of blocks) if (a !== b) expect(a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[2] <= b.min[2] || b.max[2] <= a.min[2]).toBe(true);
   });

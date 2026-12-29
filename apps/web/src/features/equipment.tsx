@@ -30,7 +30,7 @@ export function DirectoryPage() {
         <form className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto] lg:items-end" onSubmit={(e) => { e.preventDefault(); set("q", q.trim()); }}>
           <Field label="Name, description or room"><Input value={q} onChange={(e) => setQ(e.target.value)} type="search" /></Field>
           <Field label="Category"><Select value={params.get("category") ?? ""} onChange={(e) => set("category", e.target.value)}><option value="">All</option>{EQUIPMENT_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
-          <Field label="Building"><Select value={params.get("building") ?? ""} onChange={(e) => set("building", e.target.value)}><option value="">All</option>{[["UTB", "Utility building"], ["F10", "Furnace building 10"], ["F20", "Furnace building 20"], ["BAH", "Batch house"], ["DSB", "Distribution building"], ["GUH", "Guard house"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</Select></Field>
+          <Field label="Building"><Select value={params.get("building") ?? ""} onChange={(e) => set("building", e.target.value)}><option value="">All</option>{[["UTB", "Utility building"], ["F10", "Furnace building 10"], ["F20", "Furnace building 20"], ["BAH", "Batch house"], ["DSB", "Distribution building"], ["AWH", "Automated warehouse"], ["GUH", "Guard house"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</Select></Field>
           <Field label="Location"><Select value={params.get("location") ?? ""} onChange={(e) => set("location", e.target.value)}><option value="">Any</option><option value="known">Documented</option><option value="missing">Unknown</option></Select></Field>
           <Button type="submit" variant="primary">Filter</Button>
         </form>

@@ -51,6 +51,7 @@ describe("interpretation never invents facts", () => {
     expect(parseLocationCode("UTB-Y(4)-9.0-XX")).toMatchObject({ buildingName: "Utility building", zone: "Y4", levelM: 9, room: null, uncertain: ["Room not specified"] });
     expect(parseLocationCode("UTB-Y(1-4)-9.0-XX")!.uncertain).toContain("Zone is recorded as a range");
     expect(parseLocationCode("BAH-17.5")).toMatchObject({ building: "BAH", zone: null, levelM: 17.5 });
+    expect(parseLocationCode("AWH-0.0")).toMatchObject({ building: "AWH", zone: null, levelM: 0 });
     for (const s of ["Warehouse Building", "TRG-?", "", null]) expect(parseLocationCode(s)).toBeNull();
   });
   it("suggests look-alike names", () => { expect(looseKey("BH-DP3")).toBe(looseKey("BH-DP.3")); expect(looseKey("CB-DP1 (CULLET 10)")).toBe(looseKey("CB-DP1")); });
