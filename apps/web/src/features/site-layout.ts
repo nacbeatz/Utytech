@@ -8,10 +8,10 @@ export interface Spot { building: string; zone?: string; level?: string }
 /** "none" in the address stands for a zone or level the documents do not state. */
 export const key = (v: string | number | null) => v === null ? "none" : String(v);
 
-/** What stands in a zone, in the site owner's words (29/12/2026). Said of F10 only. */
-const USE: Record<string, string> = { "F10|A2-1": "Furnace", "F10|A2-2": "IS Machine" };
+/** What stands in a zone, in the site owner's words (29/12/2026): the Cold End starts at the second bridge to Utility, which is where A2-2 starts. Said of F10 only. */
+const USE: Record<string, string> = { "F10|A2-1": "Furnace & IS Machine", "F10|A2-2": "Cold End" };
 export const zoneUse = (building: string | null, zone: string | null) => USE[`${building}|${zone}`] ?? null;
-/** "A2-2, IS Machine", or the zone alone. */
+/** "A2-2, Cold End", or the zone alone. */
 export const zoneTitle = (building: string | null, zone: string) => [zone, zoneUse(building, zone)].filter(Boolean).join(", ");
 /** A2 has parts when A2-1 or A2-2 is a zone too. */
 export const hasParts = (zone: string | null, zones: string[]) => zone !== null && zones.some((z) => z.startsWith(`${zone}-`));

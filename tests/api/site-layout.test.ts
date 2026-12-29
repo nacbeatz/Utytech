@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CORRIDOR, PLACEMENTS } from "@utilitytech/shared/types";
-import { boxes, floorsOf, furnish, OUTWARD, places, REAL, RIGHTWARD, stand, shortName, siteLayout, ZONE, type Box, type MapItem, type MapRoom, type SiteMap } from "../../apps/web/src/features/site-layout.ts";
+import { boxes, floorsOf, furnish, OUTWARD, places, REAL, RIGHTWARD, stand, shortName, siteLayout, zoneTitle, ZONE, type Box, type MapItem, type MapRoom, type SiteMap } from "../../apps/web/src/features/site-layout.ts";
 
 const item = (id: string, building: string | null, zone: string | null, levelM: number | null): MapItem => ({ _id: id, equipmentId: id, description: null, category: "DP", verified: false, building, zone, levelM, room: null, place: null, wall: null, position: null, roomId: null, revision: 0 });
 const map: SiteMap = { missing: 0, rooms: [], buildings: [
@@ -95,6 +95,9 @@ describe("3D model layout", () => {
     const a1 = cell("A1|0")!, one = cell("A2-1|0")!, two = cell("A2-2|0")!, a3 = cell("A3|0")!, all = cell("A2|0")!; expect(cell("A2|9")).toBeUndefined(); expect(all.whole).toBe(true); expect(one.whole).toBe(false); expect(cell("A2-1|9")!.items).toHaveLength(1);
     // From the Batch house to the warehouse, without gaps; both parts together are A2.
     for (const [a, b] of [[a1, one], [one, two], [two, a3]] as const) expect(a.z - a.d / 2).toBeCloseTo(b.z + b.d / 2); expect(one.d + two.d).toBeCloseTo(all.d); expect(one.d).toBeCloseTo(two.d, 0); expect(one.w).toBeCloseTo(all.w);
+    // The second bridge to Utility stands at the start of A2-2, the Cold End.
+    const bridge = siteLayout({ ...map, buildings: [{ code: "F10", name: "F10", zones, levels: [0] }] }).links.filter((l) => l.x > two.x - two.w && l.x < two.x && l.z < one.z); expect(bridge).toHaveLength(1); expect(bridge[0]!.z).toBeLessThan(two.z + two.d / 2); expect(bridge[0]!.z).toBeGreaterThan(two.z);
+    expect(zoneTitle("F10", "A2-2")).toBe("A2-2, Cold End"); expect(zoneTitle("F20", "A2-2")).toBe("A2-2");
   });
   it("makes a room deeper for many panels on its short wall, but not in a small zone", () => {
     // The right-back corner of the warehouse: six panels at the back end of a room along the right wall.
