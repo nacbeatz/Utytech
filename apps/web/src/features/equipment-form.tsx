@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EQUIPMENT_CATEGORIES, POSITIONS, type Placement } from "@utilitytech/shared/types";
+import { EQUIPMENT_CATEGORIES, PLACEMENTS, POSITIONS, type Placement } from "@utilitytech/shared/types";
 import { patch, post, type EquipmentFull } from "@/services/api.ts";
 import { useAct, useGet } from "@/hooks/index.ts";
 import { Button, Dialog, ErrorNote, Field, Input, Loading, Select, Textarea } from "@/components/ui.tsx";
@@ -40,7 +40,7 @@ function Form({ mode, e, code, onClose, onSaved }: { mode: FormTarget["mode"]; e
     <div className="sm:col-span-2"><Field label="Description or function"><Textarea value={f.description} maxLength={1000} onChange={set("description")} /></Field></div>
     {!edit && <><Field label="Location code" hint="For example F10-A2-5.5-UPS"><Input className="font-mono" value={f.code} maxLength={60} onChange={set("code")} /></Field><Field label="Place in words"><Input value={f.place} maxLength={300} onChange={set("place")} /></Field></>}
     <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
-      <Field label="Room" hint={away ? `Moves it to ${placeName(room!)}.` : rooms.length ? "From the Zones & Rooms page" : "An administrator adds rooms on the Zones & Rooms page."}><Select value={f.roomId} onChange={(ev) => setF({ ...f, roomId: ev.target.value, wall: rooms.find((r) => r._id === ev.target.value)?.wall ?? "", position: "" })}><option value="">No room chosen</option>{[...groups].map(([at, list]) => <optgroup key={at} label={at}>{list.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}</optgroup>)}</Select></Field>
+      <Field label="Room" hint={away ? `Moves it to ${placeName(room!)}.` : rooms.length ? "From the Zones & Rooms page" : "An administrator adds rooms on the Zones & Rooms page."}><Select value={f.roomId} onChange={(ev) => setF({ ...f, roomId: ev.target.value, wall: PLACEMENTS.find((w) => w === rooms.find((r) => r._id === ev.target.value)?.wall) ?? "", position: "" })}><option value="">No room chosen</option>{[...groups].map(([at, list]) => <optgroup key={at} label={at}>{list.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}</optgroup>)}</Select></Field>
       <Field label="Wall or corridor" hint={hasPlace ? "Its long side stands along it" : "Choose a room or location first"}><Select disabled={!hasPlace} value={f.wall} onChange={(ev) => setF({ ...f, wall: ev.target.value, position: "" })}><option value="">Not known</option><PlaceOptions /></Select></Field>
       <Field label="Position" hint={countedFrom(f.wall as Placement | "")}><Select disabled={!f.wall || !hasPlace} value={f.position} onChange={set("position")}><option value="">Not known</option>{Array.from({ length: POSITIONS }, (_, i) => i + 1).map((n) => <option key={n} value={n} disabled={taken.has(n)}>{n}{taken.has(n) ? ` (${taken.get(n)})` : ""}</option>)}</Select></Field>
     </div>

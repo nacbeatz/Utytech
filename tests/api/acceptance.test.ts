@@ -306,7 +306,7 @@ describe("technical corrections", () => {
     expect(await code(walls(["RM-A"], 1))).toEqual([409, "position_taken"]); now = await rev(); expect(now["RM-A"].position).toBe(2); expect((await walls(["RM-A", "RM-B"], 20)).status).toBe(400); expect((await walls(["RM-A"], 4, "left")).status).toBe(200); expect((await rev())["RM-A"]).toMatchObject({ wall: "left", position: 4 });
     // The corridor is a place of its own: the same number as on a wall is free there, but it holds one panel too.
     expect((await walls(["RM-A"], 2, "corridor_left")).status).toBe(200); expect((await rev())["RM-A"]).toMatchObject({ wall: "corridor_left", position: 2 }); expect(await code(put(b._id, { wall: "corridor_left", position: 2 }))).toEqual([409, "position_taken"]); expect((await put(b._id, { wall: "corridor_center", position: 2 })).body).toMatchObject({ wall: "corridor_center", position: 2 });
-    for (const wall of ["corridor", "corridor_top", "center"]) { expect((await put(b._id, { wall })).status, wall).toBe(400); expect((await walls(["RM-A"], 1, wall)).status, wall).toBe(400); }
+    for (const wall of ["corridor", "corridor_top", "center", "middle"]) { expect((await put(b._id, { wall })).status, wall).toBe(400); expect((await walls(["RM-A"], 1, wall)).status, wall).toBe(400); }
     const aisle = (await admin.post("/rooms").send({ ...base, name: "MV corridor", wall: "corridor_back" }).expect(201)).body; expect(aisle.wall).toBe("corridor_back"); expect((await admin.delete(`/rooms/${aisle._id}`).send({ revision: 0, reason: "x" })).status).toBe(204); expect((await walls(["RM-A"], 4, "left")).status).toBe(200); expect((await put(b._id, { wall: "back", position: 1 })).status).toBe(200);
     // Search, the list and the room itself.
     expect((await v.get("/search?q=pump%20utility")).body).toMatchObject({ rooms: [{ place: "Pump room", count: 2, zone: "Y2" }], equipment: [{ equipmentId: "RM-A", location: { place: "Pump room" } }, { equipmentId: "RM-B" }] }); expect((await v.get("/equipment?q=pump")).body.total).toBe(2);
@@ -323,6 +323,11 @@ describe("technical corrections", () => {
     const room = (await admin.post("/rooms").send({ name: "LV room", building: "UTB", zone: "Y1", levelM: 5.5, wall: "right", adopt: "Low voltage room" }).expect(201)).body; expect(room.count).toBe(2);
     const e = (await v.get("/equipment/UT-MDP")).body; expect(e).toMatchObject({ room: { name: "LV room" }, wall: null, position: null, location: { room: "LVR" } }); expect(e.provenance.roomId.note).toContain("Low voltage room");
     for (const i of before) await admin.patch(`/equipment/${i._id}`).send({ revision: i.revision + 1, reason: "cleanup", roomId: null }).expect(200); await admin.delete(`/rooms/${room._id}`).send({ revision: 0, reason: "cleanup" }).expect(204); expect((await v.get("/equipment/UT-MDP")).body).toMatchObject({ room: null, stated: { place: "Low voltage room" } });
+  });
+  it("a room can stand in the middle of its zone", async () => {
+    const admin = ctx.as("administrator"), base = { name: "UPS room", building: "F10", zone: "A2-2", levelM: 5.5, wall: "corridor_center" }, room = (await admin.post("/rooms").send(base).expect(201)).body;
+    expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, wall: "middle", revision: 0, reason: "seen" }).expect(200)).body).toMatchObject({ wall: "middle", zone: "A2-2", revision: 1 });
+    expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, wall: "center", revision: 1, reason: "seen" })).status).toBe(400); await admin.delete(`/rooms/${room._id}`).send({ revision: 1, reason: "cleanup" }).expect(204);
   });
   it("owner-confirmed supply links survive a rename", async () => {
     const admin = ctx.as("administrator"), made = (await admin.post("/equipment").send({ equipmentId: "TR WAREHOUSE", category: "Transformer" }).expect(201)).body;

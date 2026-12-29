@@ -46,7 +46,10 @@ export const CORRIDOR = ["corridor_front", "corridor_center", "corridor_back", "
 /** Where a panel or a room stands: against a wall, or in the corridor. Stored in the field "wall". */
 export const PLACEMENTS = [...WALLS, ...CORRIDOR] as const;
 export type Placement = (typeof PLACEMENTS)[number];
-export const inCorridor = (p: Placement): p is (typeof CORRIDOR)[number] => p.startsWith("corridor_");
+/** A room can also stand free in the middle of its zone. */
+export const ROOM_PLACES = [...PLACEMENTS, "middle"] as const;
+export type RoomPlace = (typeof ROOM_PLACES)[number];
+export const inCorridor = (p: RoomPlace): p is (typeof CORRIDOR)[number] => p.startsWith("corridor_");
 /** Places along one wall or in one part of the corridor, numbered from left to right as seen by someone inside who faces that wall. */
 export const POSITIONS = 20;
 /** Compass bearing a wall faces. The front wall faces the person at the round-about, so it faces opposite to where they look. */

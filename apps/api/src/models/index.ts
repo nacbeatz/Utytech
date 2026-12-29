@@ -135,7 +135,7 @@ export const AuditLog = model("AuditLog", new Schema({
 /** Rooms made by people. Rooms that only the documents name stay text in a location. */
 export const Room = model("Room", new Schema({
   key: { type: String, required: true, unique: true }, name: { type: String, required: true }, building: { type: String, required: true }, buildingName: { type: String, required: true }, zone: nul(String), levelM: { type: Number, required: true },
-  /** Wall of the zone or building it lies against, or its place in the corridor, see PLACEMENTS. */
+  /** Wall of the zone or building it lies against, or its place in the corridor or the middle, see ROOM_PLACES. */
   wall: { type: String, required: true }, revision: { type: Number, default: 0 }, createdByName: nul(String),
 }, opts));
 

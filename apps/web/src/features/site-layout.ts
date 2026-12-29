@@ -1,7 +1,7 @@
-import { CORRIDOR, inCorridor, PLACEMENTS, WALLS, type Placement, type Wall } from "@utilitytech/shared/types";
+import { CORRIDOR, inCorridor, PLACEMENTS, WALLS, type Placement, type RoomPlace, type Wall } from "@utilitytech/shared/types";
 
 export interface MapItem { _id: string; equipmentId: string; description: string | null; category: string; verified: boolean; building: string | null; zone: string | null; levelM: number | null; room: string | null; place: string | null; wall: Placement | null; position: number | null; roomId: string | null; revision: number }
-export interface MapRoom { _id: string; name: string; building: string; buildingName: string; zone: string | null; levelM: number; wall: Placement; revision: number }
+export interface MapRoom { _id: string; name: string; building: string; buildingName: string; zone: string | null; levelM: number; wall: RoomPlace; revision: number }
 export interface SiteMap { rooms: MapRoom[]; buildings: { code: string | null; name: string; zones: string[]; levels: number[] }[]; items: MapItem[]; missing: number }
 export interface Spot { building: string; zone?: string; level?: string }
 
@@ -94,7 +94,7 @@ export function boxes(n: number, width = ZONE.width, depth = ZONE.depth): Box[] 
   return Array.from({ length: n }, (_, i) => ({ x: (i % cols - (Math.min(cols, n) - 1) / 2) * pitch, z: (Math.floor(i / cols) - (rows - 1) / 2) * pitch, w: pitch * 0.8, d: pitch * 0.4, h: pitch * 0.75 }));
 }
 /** The front wall faces the road (+x). Seen from there the Batch house end (+z) is left and the warehouse end right. */
-export const OUTWARD: Record<Placement, [number, number]> = { front: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1], corridor_left: [0, 1], corridor_right: [0, -1], corridor_front: [0, 0], corridor_center: [0, 0], corridor_back: [0, 0] };
+export const OUTWARD: Record<RoomPlace, [number, number]> = { middle: [0, 0], front: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1], corridor_left: [0, 1], corridor_right: [0, -1], corridor_front: [0, 0], corridor_center: [0, 0], corridor_back: [0, 0] };
 /** The way from left to right along a wall, for someone inside who faces it. In the corridor: along a side for someone facing that side, elsewhere for someone who comes from the entrance. */
 export const RIGHTWARD: Record<Placement, [number, number]> = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0], corridor_left: [-1, 0], corridor_right: [1, 0], corridor_front: [0, -1], corridor_center: [0, -1], corridor_back: [0, -1] };
 /** By wall or part of the corridor, then from left to right, then by name. */
@@ -159,7 +159,7 @@ function roomDepth(wall: Wall, rooms: MapRoom[], items: (Standing & { roomId: st
 }
 /** One zone on one level: its rooms along their walls or in the corridor, and a box for every item, in list order. Places are measured from the middle of the zone. */
 export function furnish({ items, rooms, w = ZONE.width, d = ZONE.depth }: { items: (Standing & { roomId: string | null })[]; rooms: MapRoom[]; w?: number; d?: number }): { boxes: Box[]; rooms: (Rect & { room: MapRoom })[]; corridor: Rect | null } {
-  const area: Rect = { x: 0, z: 0, w: w - 0.6, d: d - 0.6 }, out: Box[] = [], drawn: (Rect & { room: MapRoom })[] = [], of = (p: Placement) => rooms.filter((r) => r.wall === p).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const area: Rect = { x: 0, z: 0, w: w - 0.6, d: d - 0.6 }, out: Box[] = [], drawn: (Rect & { room: MapRoom })[] = [], of = (p: RoomPlace) => rooms.filter((r) => r.wall === p).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const outside = items.flatMap((i, n) => rooms.some((r) => r._id === i.roomId) ? [] : [n]), here = (p: Placement | null) => outside.filter((n) => items[n]!.wall === p);
   const floor = divide(area, needs((p) => Math.max(of(p).length ? inCorridor(p) ? CORRIDOR_ROOM : roomDepth(p, of(p), items, OUTWARD[p][0] ? area.w : area.d) : 0, depthOf(p, items, here(p), 1.1))), here(null).length > 0);
   for (const p of PLACEMENTS) {
@@ -168,6 +168,9 @@ export function furnish({ items, rooms, w = ZONE.width, d = ZONE.depth }: { item
     own.forEach((room, i) => { const r = parts[i]!, inside = items.flatMap((e, n) => e.roomId === room._id ? [n] : []); drawn.push({ ...r, room }); stand(shrink(r, 0.2), inside.map((n) => items[n]!)).forEach((b, k) => { out[inside[k]!] = b; }); });
     if (panels.length) line(parts[own.length]!, p, items, panels, out);
   }
-  scatter(floor.rest, here(null), out);
+  // Rooms in the middle are square, in a row from the front to the back. Panels without a place then stand before and behind them. Their real size is not recorded.
+  const free = of("middle"), [middle, ...others] = floor.rest as [Rect, ...Rect[]], side = free.length ? Math.min(middle.d * 0.6, middle.w * 0.6 / free.length) : 0, beside = (middle.w - side * free.length) / 2;
+  split({ ...middle, w: side * free.length, d: side }, [-1, 0], free.length).forEach((r, i) => { const room = free[i]!, at = shrink(r, 0.25), inside = items.flatMap((e, n) => e.roomId === room._id ? [n] : []); drawn.push({ ...at, room }); stand(shrink(at, 0.2), inside.map((n) => items[n]!)).forEach((b, k) => { out[inside[k]!] = b; }); });
+  scatter(free.length ? [...[1, -1].map((s) => ({ ...middle, x: middle.x + s * (middle.w - beside) / 2, w: beside })), ...others] : floor.rest, here(null), out);
   return { boxes: out, rooms: drawn, corridor: floor.corridor };
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEVICE_TYPES, DOCUMENT_TYPES, EQUIPMENT_CATEGORIES, FEEDER_FIELDS, MAINTENANCE_TYPES, ROLES, SYMPTOMS, PLACEMENTS, POSITIONS } from "../types/index.ts";
+import { DEVICE_TYPES, DOCUMENT_TYPES, EQUIPMENT_CATEGORIES, FEEDER_FIELDS, MAINTENANCE_TYPES, ROLES, SYMPTOMS, PLACEMENTS, POSITIONS, ROOM_PLACES } from "../types/index.ts";
 
 export const objectId = z.string().regex(/^[a-f0-9]{24}$/i, "Invalid id");
 const position = z.number().int().min(1).max(POSITIONS).nullable();
@@ -68,8 +68,8 @@ export const wallsSchema = z.strictObject({
   from: z.number().int().min(1).max(POSITIONS).optional(),
 }).refine((v) => v.from === undefined || (v.wall && v.from + v.items.length - 1 <= POSITIONS), { path: ["from"], message: `A wall or a part of the corridor has positions 1 to ${POSITIONS}` });
 const roomPlace = { building: z.string().regex(/^[A-Z][A-Z0-9]{2}$/), zone: z.string().regex(/^[A-Z]\d(-[12])?$/).nullable(), levelM: z.number().min(-100).max(200) };
-export const createRoomSchema = z.strictObject({ name: text(120), ...roomPlace, wall: z.enum(PLACEMENTS), /** Also puts the items in it that the documents place here, under this text. */ adopt: text(300).nullable().default(null) });
-export const patchRoomSchema = z.strictObject({ ...change, name: text(120), ...roomPlace, wall: z.enum(PLACEMENTS) });
+export const createRoomSchema = z.strictObject({ name: text(120), ...roomPlace, wall: z.enum(ROOM_PLACES), /** Also puts the items in it that the documents place here, under this text. */ adopt: text(300).nullable().default(null) });
+export const patchRoomSchema = z.strictObject({ ...change, name: text(120), ...roomPlace, wall: z.enum(ROOM_PLACES) });
 export const deleteRoomSchema = z.strictObject(change);
 /** Compass reading of someone at the round-about who faces the buildings. null removes it. */
 export const siteSchema = z.strictObject({ heading: z.number().int().min(0).max(359).nullable(), reason: text(500) });

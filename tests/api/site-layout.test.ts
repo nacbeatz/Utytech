@@ -99,6 +99,14 @@ describe("3D model layout", () => {
     const bridge = siteLayout({ ...map, buildings: [{ code: "F10", name: "F10", zones, levels: [0] }] }).links.filter((l) => l.x > two.x - two.w && l.x < two.x && l.z < one.z); expect(bridge).toHaveLength(1); expect(bridge[0]!.z).toBeLessThan(two.z + two.d / 2); expect(bridge[0]!.z).toBeGreaterThan(two.z);
     expect(zoneTitle("F10", "A2-2")).toBe("A2-2, Cold End"); expect(zoneTitle("F20", "A2-2")).toBe("A2-2");
   });
+  it("draws a room in the middle as a square, clear of everything else", () => {
+    const room = (wall: MapRoom["wall"], k = 1): MapRoom => ({ _id: `${wall}${k}`, name: `${wall}${k}`, building: "F10", buildingName: "F", zone: "A2-2", levelM: 5.5, wall, revision: 0 }), one = furnish({ items: Array.from({ length: 9 }, () => ({ roomId: "middle1", wall: null, position: null })), rooms: [room("middle")], w: 35, d: 23 }), r = one.rooms[0]!;
+    expect(r.w).toBeCloseTo(r.d); expect(r.w).toBeGreaterThan(10); expect(r.x).toBeCloseTo(0); expect(r.z).toBeCloseTo(0); expect(one.corridor).toBeNull(); clear(one.boxes); inside(one.boxes, r);
+    for (const rooms of [[room("middle")], [room("middle"), room("middle", 2), room("back"), room("left")], [room("middle"), room("corridor_left")]]) {
+      const items = [...rooms.map((x) => x._id), null].flatMap((roomId) => [null, null, null, ...PLACEMENTS].map((wall) => ({ roomId, wall, position: wall && 1 }))), f = furnish({ items, rooms, w: 35, d: 23 }); expect(f.boxes.filter(Boolean)).toHaveLength(items.length); expect(f.rooms).toHaveLength(rooms.length); clear(f.rooms.map((x) => ({ ...x, h: 1 }))); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: 35, d: 23 });
+      for (const x of f.rooms) items.forEach((i, n) => { if (i.roomId === x.room._id) inside([f.boxes[n]!], x); else expect(apart(f.boxes[n]!, x)).toBe(true); });
+    }
+  });
   it("makes a room deeper for many panels on its short wall, but not in a small zone", () => {
     // The right-back corner of the warehouse: six panels at the back end of a room along the right wall.
     const room: MapRoom = { _id: "r", name: "r", building: "AWH", buildingName: "W", zone: null, levelM: 0, wall: "right", revision: 0 }, six = Array.from({ length: 6 }, (_, i) => ({ roomId: "r", wall: "back" as const, position: i + 1 })), items = [...six, { roomId: "r", wall: "right" as const, position: null }];
