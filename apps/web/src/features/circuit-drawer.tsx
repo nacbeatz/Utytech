@@ -5,7 +5,7 @@ import { api, patch, post, type CircuitFull, type EquipmentSummary, type Test } 
 import { cableText, date, flagText, testValue } from "@/services/format.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { buttonClass, Button, Drawer, EditButton, Empty, ErrorNote, Field, Input, Loading, More, openSection, Select, StatusBadge } from "@/components/ui.tsx";
-import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, SourceTag, VerifyButton } from "@/components/records.tsx";
+import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, LOAD_HINT, loadIsOpen, LoadInput, SourceTag, VerifyButton } from "@/components/records.tsx";
 
 export function TestHistory({ tests }: { tests: Test[] }) {
   if (!tests.length) return <Empty>No insulation test is recorded for this circuit.</Empty>;
@@ -29,7 +29,7 @@ const CABLE = [["cableType", "Cable type"], ["conductorCount", "Conductors", 1],
 const PROTECTION = [["ratedCurrentA", "Rated current (A)", 1], ["poles", "Poles", 1], ["breakingCapacityKa", "Breaking capacity (kA)", 1], ["manufacturer", "Manufacturer"], ["model", "Model"]] as const;
 
 function Review({ c }: { c: CircuitFull }) {
-  const can = useCan(), [reason, setReason] = useState(""), start: Record<string, string> = { feeder: c.feederReference ?? "", device: c.protection?.deviceType ?? "", dest: c.destination?.equipmentId ?? "" };
+  const can = useCan(), [reason, setReason] = useState(""), start: Record<string, string> = { feeder: c.feederReference ?? "", device: c.protection?.deviceType ?? "", dest: c.destination?.equipmentId ?? "", load: c.destinationText ?? "" };
   for (const [k] of CABLE) start[`cable.${k}`] = String(c.cable?.[k] ?? "");
   for (const [k] of PROTECTION) start[`protection.${k}`] = String(c.protection?.[k] ?? "");
   const [f, setF] = useState(start), bind = (k: string) => ({ value: f[k]!, onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
@@ -38,6 +38,7 @@ function Review({ c }: { c: CircuitFull }) {
     const body: any = { revision: c.revision, reason }, edited = (k: string) => f[k]!.trim() !== start[k];
     if (edited("feeder")) body.feederReference = f.feeder!.trim() || null;
     if (edited("dest")) body.destinationEquipmentId = f.dest!.trim() ? (await api<EquipmentSummary>(`/equipment/${encodeURIComponent(f.dest!.trim())}`))._id : null;
+    if (edited("load")) body.destinationText = f.load!.trim() || null;
     if (edited("device")) body.protection = { deviceType: f.device || null };
     for (const [part, fields] of [["cable", CABLE], ["protection", PROTECTION]] as const) for (const [k, , numeric] of fields) if (edited(`${part}.${k}`)) { const v = f[`${part}.${k}`]!.trim(); body[part] = { ...body[part], [k]: v === "" ? null : numeric ? Number(v) : v }; }
     if (verify) body.verify = true;
@@ -52,6 +53,7 @@ function Review({ c }: { c: CircuitFull }) {
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(false); }}>
           <Field label="Feeder number" hint="As printed on the panel"><Input {...bind("feeder")} maxLength={60} className="font-mono" /></Field>
           {!c.documentedSupply && <Field label="Destination equipment" hint="Its exact identifier, or empty if it is not registered"><Input {...bind("dest")} className="font-mono" /></Field>}
+          {loadIsOpen(c) && <div className="sm:col-span-2"><Field label="Load or destination" hint={LOAD_HINT}><LoadInput value={f.load!} onChange={(load) => setF({ ...f, load })} /></Field></div>}
           <h4 className="font-semibold sm:col-span-2">Cable</h4>{inputs("cable", CABLE)}
           <h4 className="font-semibold sm:col-span-2">Protection</h4>
           <Field label="Protective device type"><Select {...bind("device")}><option value="">Not verified</option>{DEVICE_TYPES.map((d) => <option key={d} value={d}>{d.replaceAll("_", " ")}</option>)}</Select></Field>{inputs("protection", PROTECTION)}
@@ -87,7 +89,7 @@ export function CircuitDrawer({ id, onClose }: { id: string | null; onClose: () 
           {c.source && <Link className={buttonClass({ size: "sm" })} to={equipmentUrl(c.source.equipmentId)} onClick={onClose}>{c.documentedSupply ? "View supply" : "View source panel"}</Link>}
           {c.destination && <Link className={buttonClass({ size: "sm" })} to={equipmentUrl(c.destination.equipmentId)} onClick={onClose}>View destination</Link>}
         </div>
-        <dl><Fact label="Feeder number" value={c.feederReference && <span className="id">{c.feederReference}</span>} prov={c.provenance.feederReference} missing={can("records:edit") ? "Not recorded. Use Edit to add it." : "Not recorded"} /></dl>
+        <dl><Fact label="Feeder number" value={c.feederReference && <span className="id">{c.feederReference}</span>} prov={c.provenance.feederReference} missing={can("records:edit") ? "Not recorded. Use Edit to add it." : "Not recorded"} />{c.destinationText && loadIsOpen(c) && <Fact label="Load or destination" value={c.destinationText} prov={c.provenance.destinationText} />}</dl>
         <section><h3 className="mb-2 font-semibold">Destination location</h3>
           {c.destination?.location ? <p className="text-sm">{c.destination.locationVerified ? "Verified: " : "Not verified. Documented as "}<span className="id">{c.destination.location.code ?? ""}</span> {c.destination.location.description}</p> : <p className="text-sm text-warn-text">Unknown. No location is documented for this destination.</p>}</section>
         <section><h3 className="mb-2 font-semibold">Cable</h3>

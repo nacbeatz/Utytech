@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
 import { Cable, Circuit, Connection, Document, Equipment, FaultReport, InsulationTest, Location, MaintenanceRecord, ProtectionDevice, Room, SiteSetting, SourceRecord, t } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
-import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
+import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
 import { audit, type Actor } from "./audit.ts";
 
 export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -417,12 +417,28 @@ export async function mergeEquipment(keepId: string, duplicateId: string, reason
   return equipmentDetail(keepId);
 }
 
-export async function patchCircuit(id: string, b: z.output<typeof patchCircuitSchema>, who: Actor) {
+export async function patchCircuit(id: string, input: z.output<typeof patchCircuitSchema>, who: Actor) {
   await withTransaction(async (session) => {
+    const b = { ...input };
     const before = await Circuit.findById(id).session(session).lean() as any;
     if (!before) throw notFound("Circuit");
     if (before.revision !== b.revision) throw stale();
     const set: any = {}, changes: any = {};
+    if (b.destinationText !== undefined && b.destinationText !== before.destinationText) {
+      const text = b.destinationText, entered = provOf(before, "destinationText");
+      // The words of the workbook stay as they are. Only a missing load, or one that a person entered, can be written here.
+      if (before.destinationText && (!entered || entered.cell)) throw new HttpError(409, "destination_documented", "The workbook already names what this circuit feeds");
+      const { kind } = classifyDescription(text);
+      if (text && (kind === "incomer" || kind === "coupling" || SUPPLY_SOURCE.test(text))) throw new HttpError(400, "invalid_input", "This names a supply of the panel, not a load");
+      // The exact identifier of registered equipment links to it, as in the workbook. A link that came from the earlier text goes with that text.
+      const named = async (x: string | null) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
+      const linked = before.destinationEquipmentId, old = linked && await named(before.destinationText);
+      if (b.destinationEquipmentId === undefined && (!linked || (old && old._id.equals(linked)))) { const now = await named(text); if (now || linked) b.destinationEquipmentId = now ? String(now._id) : null; }
+      set.destinationText = text; set.kind = text && kind !== "spare" ? "load" : kind;
+      set.flags = [...before.flags.filter((x: string) => x !== "no_destination_recorded"), ...(text ? [] : ["no_destination_recorded"])];
+      set["provenance.destinationText"] = text ? manual(who, b.reason, null) : null;
+      changes.destinationText = { before: before.destinationText, after: text };
+    }
     if (b.destinationEquipmentId !== undefined && String(before.destinationEquipmentId) !== String(b.destinationEquipmentId)) {
       if (b.destinationEquipmentId) {
         if (b.destinationEquipmentId === String(before.sourceEquipmentId)) throw new HttpError(400, "invalid_input", "A circuit cannot feed its own source");
@@ -440,7 +456,7 @@ export async function patchCircuit(id: string, b: z.output<typeof patchCircuitSc
       if (twin) throw new HttpError(409, "feeder_in_use", `This panel already has a circuit ${twin.feederReference}${twin.destinationText ? ` (${twin.destinationText})` : ""}`);
       set.feederReference = f; set.feederTokens = f ? feederTokens(f) : [];
       set["provenance.feederReference"] = manual(who, b.reason, provOf(before, "feederReference"));
-      set.flags = [...before.flags.filter((x: string) => x !== "no_feeder_reference"), ...(f ? [] : ["no_feeder_reference"])];
+      set.flags = [...(set.flags ?? before.flags).filter((x: string) => x !== "no_feeder_reference"), ...(f ? [] : ["no_feeder_reference"])];
       changes.feederReference = { before: before.feederReference, after: f };
     }
     for (const [part, model, field] of [["cable", Cable, "cableId"], ["protection", ProtectionDevice, "protectionDeviceId"]] as ["cable" | "protection", mongoose.Model<any>, string][]) {

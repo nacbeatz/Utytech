@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from "react";
-import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Plus } from "lucide-react";
 import { Link } from "react-router";
 import type { Provenance } from "@utilitytech/shared/types";
 import { patch, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
-import { useAct, useCan } from "@/hooks/index.ts";
+import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { cableText, date, flagText, rowRef, testValue } from "@/services/format.ts";
 import { Badge, Button, cn, Dialog, ErrorNote, Field, Input } from "./ui.tsx";
 
@@ -28,6 +28,36 @@ export function VerifyButton({ what, title, path, body, children }: { what: stri
       </Dialog>
     </>
   );
+}
+
+/** Field for what a circuit feeds. It suggests equipment and loads that are on record, so the same thing gets the same name. Any other text is fine. */
+export function LoadInput({ value, onChange, ...p }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; required?: boolean }) {
+  const id = useId(), [q, setQ] = useState("");
+  useEffect(() => { const wait = setTimeout(() => setQ(value.trim()), 250); return () => clearTimeout(wait); }, [value]);
+  const { data } = useGet<{ equipment: EquipmentSummary[]; circuits: Circuit[] }>(q.length > 1 ? `/search?limit=20&q=${encodeURIComponent(q)}` : null), named = (data?.circuits ?? []).flatMap((c) => !c.destination && c.destinationText?.toLowerCase().includes(q.toLowerCase()) ? [c.destinationText] : []);
+  return <><Input {...p} maxLength={200} list={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} placeholder="e.g. Conveyor C1932, Lighting" /><datalist id={id}>{[...new Set([...(data?.equipment ?? []).map((e) => e.equipmentId), ...named])].map((t) => <option key={t} value={t} />)}</datalist></>;
+}
+export const LOAD_HINT = "The exact identifier of registered equipment links to it";
+/** What a person entered can be changed again. The words of the workbook cannot. */
+export const loadIsOpen = (c: Circuit) => !c.destinationText || (!!c.provenance.destinationText && !c.provenance.destinationText.cell);
+/** Panels often have many such rows, seen in one round: the last reason is filled in for the next one. */
+let lastReason = "";
+/** Sits beside "No destination recorded". */
+export function AddLoad({ c }: { c: Circuit }) {
+  const can = useCan(), [open, setOpen] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), line = c.feederReference ?? "without a feeder number";
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => patch(`/circuits/${c._id}`, { revision: c.revision, destinationText: text.trim(), reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  if (c.destination || c.destinationText || !can("records:edit")) return null;
+  return <>
+    <Button size="sm" aria-label={`Add load to ${line}`} onClick={() => { setText(""); setReason(lastReason); setOpen(true); }}><Plus aria-hidden />Add load</Button>
+    <Dialog open={open} onClose={close} title={`What does ${c.source?.equipmentId ?? "this panel"} ${line} feed?`}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (text.trim() && reason.trim()) save.mutate(undefined); }}>
+        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput autoFocus required value={text} onChange={setText} /></Field>
+        <Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. label in the panel, seen on site" /></Field>
+        <ErrorNote error={save.error} />
+        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !text.trim() || !reason.trim()}>Save load</Button></div>
+      </form>
+    </Dialog>
+  </>;
 }
 
 /** The cell a value was read from. Present beside every imported fact. */
@@ -68,7 +98,7 @@ export function TestSummary({ test }: { test: Test | null }) {
 
 const ends = (c: Circuit) => {
   const panel = c.source ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.source.equipmentId, "electrical")}>{c.source.equipmentId}</Link> : <span>Unknown</span>;
-  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span>;
+  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <><span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span><AddLoad c={c} /></>;
   return c.assumedSupply || c.incomerRow ? { from: other, to: panel } : { from: panel, to: other };
 };
 const SupplyBadges = ({ c }: { c: Circuit }) => <>

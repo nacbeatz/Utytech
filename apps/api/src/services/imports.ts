@@ -208,9 +208,10 @@ async function commitCircuits(job: any, rows: any[], session: ClientSession) {
     if (!before || before.revision !== r.targetRevision) throw new HttpError(409, "record_changed", `Row ${r.row} changed since validation. Validate the import again.`);
     const cableBefore: any = before.cableId ? await Cable.findById(before.cableId).session(session).lean() : null;
     const protBefore: any = before.protectionDeviceId ? await ProtectionDevice.findById(before.protectionDeviceId).session(session).lean() : null;
-    // A blank cell in the file is not evidence against a number a person entered.
-    const entered = (before.provenance as any)?.feederReference;
+    // A blank cell in the file is not evidence against a number or a load that a person entered.
+    const entered = (before.provenance as any)?.feederReference, named = (before.provenance as any)?.destinationText;
     if (!circuit.feederReference && before.feederReference && entered?.status === "verified") Object.assign(circuit, { feederReference: before.feederReference, feederTokens: before.feederTokens, flags: circuit.flags.filter((x: string) => x !== "no_feeder_reference"), provenance: { ...circuit.provenance, feederReference: entered } });
+    if (!circuit.destinationText && before.destinationText && named?.status === "verified") Object.assign(circuit, { destinationText: before.destinationText, kind: before.kind, flags: circuit.flags.filter((x: string) => x !== "no_destination_recorded"), provenance: { ...circuit.provenance, destinationText: named } });
     const link = await Connection.findOne({ circuitId: before._id }).session(session).lean();
     const undo = [...await snapshot(Circuit, [before]), ...await snapshot(Cable, [cableBefore]), ...await snapshot(ProtectionDevice, [protBefore])];
     const relink = before.destinationText !== circuit.destinationText;

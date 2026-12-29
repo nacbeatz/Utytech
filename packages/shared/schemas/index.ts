@@ -80,6 +80,8 @@ export const patchCircuitSchema = z.strictObject({
   /** null removes a number that was entered by mistake. */
   feederReference: text(60).nullable().optional(),
   destinationEquipmentId: objectId.nullable().optional(),
+  /** What the circuit feeds, where the workbook names nothing. null removes a text that was entered by mistake. */
+  destinationText: text(200).nullable().optional(),
   cable: z.strictObject({
     cableType: optText(120).optional(), conductorCount: z.number().int().min(1).max(200).nullable().optional(), crossSectionMm2: z.number().positive().max(5000).nullable().optional(), peMm2: z.number().positive().max(5000).nullable().optional(),
     lengthM: z.number().positive().max(100000).nullable().optional(), route: optText(300).optional(), termination: optText(300).optional(), installationMethod: optText(300).optional(),

@@ -120,6 +120,22 @@ for (const width of [320, 1280]) test(`circuit lists show the line and the equip
   await by.getByRole("button", { name: "03.LA001", exact: true }).click(); await expect(page.getByRole("dialog").getByRole("heading", { name: "03.LA001" })).toBeVisible();
 });
 
+for (const width of [320, 1280]) test(`an administrator adds the load of a circuit without one, and search finds it, at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "administrator"); await page.goto("/equipment/TR-DP9.4?tab=electrical");
+  const load = `Conveyor C${width}`, row = page.getByTestId("outgoing").getByRole("listitem").filter({ has: page.getByRole("button", { name: `B${width}`, exact: true }) }), d = page.getByRole("dialog");
+  await expect(row).toContainText("No destination recorded"); await noOverflow(page); await row.getByRole("button", { name: `Add load to B${width}` }).click();
+  await expect(d.getByRole("button", { name: "Save load" })).toBeDisabled(); await d.getByLabel("Load or destination").fill("Heat"); await expect(d.locator("datalist option[value=Heater]")).toHaveCount(1);
+  await d.getByLabel("Load or destination").fill(load); await d.getByLabel("Reason or evidence").fill("Label in the panel"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/load-form-${width}.png` });
+  await d.getByRole("button", { name: "Save load" }).click(); await expect(d).toHaveCount(0); await expect(row).toContainText(load); await expect(row.getByRole("button", { name: /Add load/ })).toHaveCount(0); await noOverflow(page);
+  const drawn = page.getByTestId("network").getByRole("button", { name: load, exact: true }); await expect(drawn).toBeVisible(); await expect(drawn).toHaveClass(/text-ok-text/);
+  await expect(page.getByText("Green boxes are loads")).toBeVisible();
+  if (process.env.SHOT) { await page.getByTestId("network").screenshot({ path: `${process.env.SHOT}/green-${width}.png` }); await page.getByTestId("outgoing").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/load-list-${width}.png` }); }
+  await page.goto(`/search?q=C${width}`); await expect(page.getByRole("main")).toContainText(load); await noOverflow(page);
+});
+test("others see that a load is missing, without a button to add it", async ({ page }) => {
+  await signIn(page, "engineer"); await page.goto("/circuits?flag=no_destination_recorded"); await expect(page.getByLabel("Filter circuits")).toHaveValue("noload"); await expect(page.getByRole("button", { name: /Add load/ })).toHaveCount(0);
+});
+
 test("a failed insulation test stays in sight while the details are closed", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "viewer");
   await page.route(/\/api\/equipment\/UT-MDP\/circuits/, async (r) => { const res = await r.fetch(), body = await res.json(); for (const c of body.items) if (c.latestTest) c.latestTest.recordedResult = "NOK"; await r.fulfill({ response: res, json: body }); });

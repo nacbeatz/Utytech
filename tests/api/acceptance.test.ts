@@ -351,4 +351,25 @@ describe("technical corrections", () => {
   it("an import that people have built on cannot be silently reverted", async () => {
     expect((await ctx.as("administrator").post(`/imports/${bookId}/revert`).send({ reason: "x" })).body.error.code).toBe("records_in_use");
   });
+  it("an administrator names the load of a circuit without a destination, search finds it, and a blank cell does not erase it", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), row = { A: "LD-DP1", B: "F9" }, load = async (r: object) => { const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 40: r }), NAME); if (job.summary.counts.conflict) await admin.post(`/imports/${job._id}/resolve`).send({ all: true, decision: "accept_new", reason: "New issue" }).expect(200); await admin.post(`/imports/${job._id}/commit`).expect(200); return job; };
+    await load(row);
+    const list = async (q = "") => (await v.get(`/equipment/LD-DP1/circuits?q=${encodeURIComponent(q)}`)).body, id = (await list()).items[0]._id, get = async () => (await v.get(`/circuits/${id}`)).body;
+    const put = async (destinationText: unknown, status = 200, who = admin) => (await who.patch(`/circuits/${id}`).send({ revision: (await get()).revision, reason: "Label in the panel", destinationText }).expect(status)).body;
+    expect(await get()).toMatchObject({ destinationText: null, kind: "none", flags: expect.arrayContaining(["no_destination_recorded"]) });
+    for (const who of ["viewer", "electrician", "engineer"] as const) await put("Conveyor C1932", 403, ctx.as(who));
+    for (const bad of ["", "   ", "x".repeat(201), 5, { $ne: null }, "Incomer from TR-DP1.1", "Coupling X", "GEN1", "LD-DP1"]) await put(bad, 400);
+    expect((await get()).destinationText).toBeNull();
+    const done = await put("  Conveyor C1932 "); expect(done).toMatchObject({ destinationText: "Conveyor C1932", kind: "load", destination: null, verificationStatus: "needs_review", provenance: { destinationText: { raw: null, cell: null, status: "verified", note: "administrator: Label in the panel" } } });
+    expect(done.flags).not.toContain("no_destination_recorded"); expect(done.evidence[0].cells.some((x: any) => x.field === "description")).toBe(false);
+    await admin.patch(`/circuits/${id}`).send({ revision: 0, reason: "Old page", destinationText: "Lighting" }).expect(409);
+    for (const q of ["conveyor", "C1932"]) { expect((await v.get(`/search?q=${q}`)).body.circuits.map((c: any) => c._id)).toContain(id); expect((await list(q)).total).toBe(1); }
+    expect((await v.get("/equipment/LD-DP1/downstream")).body.loads.map((c: any) => c.destinationText)).toEqual(["Conveyor C1932"]);
+    await load({ ...row, F: 33 }); expect(await get()).toMatchObject({ destinationText: "Conveyor C1932", kind: "load", cable: { lengthM: 33 } }); expect((await get()).flags).not.toContain("no_destination_recorded");
+    // The exact identifier of registered equipment links, and the link goes with the text.
+    expect(await put("ut-dpg.3")).toMatchObject({ destination: { equipmentId: "UT-DPG.3" } }); expect(await put("Lighting")).toMatchObject({ destination: null, destinationText: "Lighting" });
+    expect(await put(null)).toMatchObject({ destinationText: null, kind: "none", flags: expect.arrayContaining(["no_destination_recorded"]) });
+    // A later workbook that names the load wins, and its words cannot be rewritten.
+    await put("Lighting"); await load({ ...row, F: 33, C: "Oven" }); expect(await get()).toMatchObject({ destinationText: "Oven", kind: "load" }); expect((await put("Lighting", 409)).error.code).toBe("destination_documented");
+  });
 });
