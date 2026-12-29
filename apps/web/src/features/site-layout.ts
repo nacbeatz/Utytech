@@ -12,6 +12,7 @@ export const key = (v: string | number | null) => v === null ? "none" : String(v
 const USE: Record<string, string> = { "F10|A1": "Furnace", "F10|A2-1": "IS Machine", "F10|A2-2": "Cold End" };
 /** Site owner (29/12/2026): the furnace stands in the center of A1 and goes up to level +9. It is no equipment of its own in the documents. */
 const TOWERS: Record<string, { name: string; top: number }> = { "F10|A1|0": { name: "Furnace", top: 9 } };
+export const towerAt = (building: string | null, zone: string | null, level: number) => TOWERS[`${building}|${key(zone)}|${level}`];
 export const zoneUse = (building: string | null, zone: string | null) => USE[`${building}|${zone}`] ?? null;
 /** "A2-2, Cold End", or the zone alone. */
 export const zoneTitle = (building: string | null, zone: string) => [zone, zoneUse(building, zone)].filter(Boolean).join(", ");
@@ -68,7 +69,7 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
     if (!plan) unplaced.push(b.name);
     const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
     for (const { zone, r } of places) for (const level of b.levels) {
-      const cell: Cell = { id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level), whole: hasParts(zone, b.zones), tower: TOWERS[`${code}|${key(zone)}|${level}`] };
+      const cell: Cell = { id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level), whole: hasParts(zone, b.zones), tower: towerAt(b.code, zone, level) };
       if (!cell.whole || cell.items.length || cell.rooms.length) cells.push(cell);
     }
     const known = places.filter((p) => p.known), main = (known.length ? known : places).filter((p, _, all) => p.r.x === all[0]!.r.x);
@@ -96,7 +97,7 @@ export function boxes(n: number, width = ZONE.width, depth = ZONE.depth): Box[] 
   return Array.from({ length: n }, (_, i) => ({ x: (i % cols - (Math.min(cols, n) - 1) / 2) * pitch, z: (Math.floor(i / cols) - (rows - 1) / 2) * pitch, w: pitch * 0.8, d: pitch * 0.4, h: pitch * 0.75 }));
 }
 /** The front wall faces the road (+x). Seen from there the Batch house end (+z) is left and the warehouse end right. */
-export const OUTWARD: Record<RoomPlace, [number, number]> = { middle: [0, 0], front: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1], corridor_left: [0, 1], corridor_right: [0, -1], corridor_front: [0, 0], corridor_center: [0, 0], corridor_back: [0, 0] };
+export const OUTWARD: Record<RoomPlace, [number, number]> = { middle: [0, 0], behind: [0, 0], front: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1], corridor_left: [0, 1], corridor_right: [0, -1], corridor_front: [0, 0], corridor_center: [0, 0], corridor_back: [0, 0] };
 /** The way from left to right along a wall, for someone inside who faces it. In the corridor: along a side for someone facing that side, elsewhere for someone who comes from the entrance. */
 export const RIGHTWARD: Record<Placement, [number, number]> = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0], corridor_left: [-1, 0], corridor_right: [1, 0], corridor_front: [0, -1], corridor_center: [0, -1], corridor_back: [0, -1] };
 /** By wall or part of the corridor, then from left to right, then by name. */
@@ -171,10 +172,18 @@ export function furnish({ items, rooms, tower, w = ZONE.width, d = ZONE.depth }:
     if (panels.length) line(parts[own.length]!, p, items, panels, out);
   }
   // What rises in the middle and rooms in the middle are square, in a row from the front to the back. Panels without a place then stand before and behind them. Their real size is not recorded.
-  const free: (MapRoom | null)[] = of("middle"); if (tower) free.splice(Math.floor(free.length / 2), 0, null);
-  let core: Rect | null = null;
-  const [middle, ...others] = floor.rest as [Rect, ...Rect[]], side = free.length ? Math.min(middle.d * 0.6, middle.w * 0.6 / free.length) : 0, beside = (middle.w - side * free.length) / 2;
-  split({ ...middle, w: side * free.length, d: side }, [-1, 0], free.length).forEach((r, i) => { const room = free[i], at = shrink(r, 0.25); if (!room) { core = shrink(r, r.w * 0.15); return; } const inside = items.flatMap((e, n) => e.roomId === room._id ? [n] : []); drawn.push({ ...at, room }); stand(shrink(at, 0.2), inside.map((n) => items[n]!)).forEach((b, k) => { out[inside[k]!] = b; }); });
-  scatter(free.length ? [...[1, -1].map((s) => ({ ...middle, x: middle.x + s * (middle.w - beside) / 2, w: beside })), ...others] : floor.rest, here(null), out);
+  const small = tower ? of("behind") : [], free: (MapRoom | null)[] = tower ? of("middle") : [...of("middle"), ...of("behind")], nth = small.length ? free.length : Math.floor(free.length / 2); if (tower) free.splice(nth, 0, null);
+  const place = (room: MapRoom, at: Rect) => { const inside = items.flatMap((e, n) => e.roomId === room._id ? [n] : []); drawn.push({ ...at, room }); stand(shrink(at, 0.2), inside.map((n) => items[n]!)).forEach((b, k) => { out[inside[k]!] = b; }); };
+  // The tower keeps enough floor behind it for a small room and a way past it.
+  const [middle, ...others] = floor.rest as [Rect, ...Rect[]], side = free.length ? Math.min(middle.d * 0.6, middle.w * 0.6 / free.length, small.length ? (middle.w - 1.6) / (free.length + 0.7) : Infinity) : 0, beside = (middle.w - side * free.length) / 2, row = split({ ...middle, w: side * free.length, d: side }, [-1, 0], free.length);
+  row.forEach((r, i) => { const room = free[i]; if (room) place(room, shrink(r, 0.25)); });
+  const core = tower ? shrink(row[nth]!, side * 0.15) : null, strips = free.length ? [1, -1].map((s): Rect => ({ ...middle, x: middle.x + s * (middle.w - beside) / 2, w: beside })) : [middle];
+  if (core && small.length) {
+    // Half as long and half as wide as the tower, so a quarter of it: the site owner's words. The first one ends where the right side of the tower does.
+    const end = core.z - core.d / 2, left = middle.z + middle.d / 2, each = Math.min(core.w / 2, (left - end) / small.length), past = end + each * small.length + 0.4;
+    small.forEach((room, k) => place(room, { x: core.x - core.w / 2 - 0.4 - each / 2, z: end + each * (k + 0.5), w: each, d: each - (k ? 0.25 : 0) }));
+    strips.pop(); if (left - past > 1) strips.push({ ...middle, x: middle.x - (middle.w - beside) / 2, w: beside, z: (left + past) / 2, d: left - past });
+  }
+  scatter([...strips, ...others], here(null), out);
   return { boxes: out, rooms: drawn, corridor: floor.corridor, tower: core };
 }

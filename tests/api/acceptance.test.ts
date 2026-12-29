@@ -332,6 +332,8 @@ describe("technical corrections", () => {
   it("a room can stand in the middle of its zone", async () => {
     const admin = ctx.as("administrator"), base = { name: "UPS room", building: "F10", zone: "A2-2", levelM: 5.5, wall: "corridor_center" }, room = (await admin.post("/rooms").send(base).expect(201)).body;
     expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, wall: "middle", revision: 0, reason: "seen" }).expect(200)).body).toMatchObject({ wall: "middle", zone: "A2-2", revision: 1 });
+    expect((await admin.post("/equipment").send({ equipmentId: "BHD-1", category: "DP", roomId: room._id, wall: "behind" })).status).toBe(400); expect((await ctx.as("viewer").post("/rooms").send({ ...base, name: "Small", wall: "behind" })).status).toBe(403);
+    const small = (await admin.post("/rooms").send({ ...base, name: "Small", zone: "A1", levelM: 0, wall: "behind" }).expect(201)).body; expect(small.wall).toBe("behind"); await admin.delete(`/rooms/${small._id}`).send({ revision: 0, reason: "cleanup" }).expect(204);
     expect((await admin.patch(`/rooms/${room._id}`).send({ ...base, wall: "center", revision: 1, reason: "seen" })).status).toBe(400); await admin.delete(`/rooms/${room._id}`).send({ revision: 1, reason: "cleanup" }).expect(204);
   });
   it("owner-confirmed supply links survive a rename", async () => {
