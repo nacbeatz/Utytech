@@ -175,7 +175,8 @@ export function categoryFromType(type: string | null): EquipmentCategory | null 
 export interface LocationCode { building: string; zone: string | null; levelM: number | null; room: string | null; buildingName: string | null; roomName: string | null; uncertain: string[] }
 /** Site convention, kept as data so another site can supply its own table. Codes that do not fit are left undecoded. */
 export const LOCATION_CONVENTION = {
-  pattern: /^([A-Z][A-Z0-9]{2})(?:-(?!\d+\.\d)([A-Z]\d?(?:\(\d(?:-\d)?\))?))?(?:-(-?\d+(?:\.\d+)?))?(?:-([A-Z0-9*]{2,3}))?$/,
+  // A zone may have two parts, such as A2-1. There is no level 1 or 2, so F10-A2-1-9.0 can only mean part 1 at +9.0.
+  pattern: /^([A-Z][A-Z0-9]{2})(?:-(?!\d+\.\d)([A-Z]\d?(?:\(\d(?:-\d)?\)|-[12](?=-|$))?))?(?:-(-?\d+(?:\.\d+)?))?(?:-([A-Z0-9*]{2,3}))?$/,
   buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park" } as Record<string, string>,
   rooms: {
     LVR: "Low voltage room", FPR: "Fan Panel Room Right", FPL: "Fan Panel Room Left", VPR: "Vacuum Panel Room", FH1: "Forehearth 1", FH2: "Forehearth 2 zone", FH3: "Forehearth 3 zone", FH4: "Forehearth 4 zone",
@@ -206,9 +207,10 @@ export function parseLocationCode(code: string | null, convention = LOCATION_CON
 
 /** Site owner (29/12/2026), from the compass drawn on the site plan: facing the buildings at the round-about is facing east. Used until an administrator saves or removes a reading. */
 export const SITE_HEADING = 90;
+/** A2-1 and A2-2 are the two parts of A2 on the Site Mobilisation Plan (12/03/2025). Most documents say only A2; that zone is listed as long as something is recorded there. */
 /** Site owner (28/12/2026): zones Y in Utility and A in the furnace buildings, with these levels. Shown even where nothing is recorded yet. */
 export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = {
-  UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2", "A3", "A4"], levels: [9, 5.5, 0] },
+  UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] },
   // Site owner (29/12/2026): panels stand in a room on its right side at 0.0. No zones are known.
   AWH: { zones: [], levels: [0] },
 };
@@ -230,7 +232,7 @@ export function ratingsOf(description: string | null | undefined, category: stri
 export function placeOf(l: { building?: string | null; zone?: string | null; levelM?: number | null; room?: string | null; roomName?: string | null; description?: string | null; buildingName?: string | null }) {
   const text = placeText(l.description), roof = /^Level Roof\b/i.test(l.description ?? "");
   return {
-    building: l.building ?? (/\butility building\b/i.test(l.description ?? "") ? "UTB" : null), zone: l.zone && /^[A-Z]\d$/.test(l.zone) ? l.zone : l.zone ? null : /\bUB-(Y\d)\b/.exec(l.description ?? "")?.[1] ?? null, levelM: l.levelM ?? null, room: l.room ?? null,
+    building: l.building ?? (/\butility building\b/i.test(l.description ?? "") ? "UTB" : null), zone: l.zone && /^[A-Z]\d(-[12])?$/.test(l.zone) ? l.zone : l.zone ? null : /\bUB-(Y\d)\b/.exec(l.description ?? "")?.[1] ?? null, levelM: l.levelM ?? null, room: l.room ?? null,
     place: l.roomName ?? (text && text.toLowerCase() !== l.buildingName?.toLowerCase() ? text : null), roof,
   };
 }

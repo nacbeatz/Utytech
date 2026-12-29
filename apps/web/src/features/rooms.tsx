@@ -7,7 +7,7 @@ import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { Badge, Button, Card, CardTitle, cn, Dialog, ErrorNote, Field, Input, Loading, PageTitle, Select } from "@/components/ui.tsx";
 import { equipmentUrl, levelText, locationUrl } from "@/components/records.tsx";
 import { countedFrom, PlaceOptions, useDirections } from "./directions.tsx";
-import { byPlace, key, type MapItem, type MapRoom, type SiteMap } from "./site-layout.ts";
+import { byPlace, key, zoneTitle, type MapItem, type MapRoom, type SiteMap } from "./site-layout.ts";
 
 type Place = Pick<MapRoom, "building" | "zone" | "levelM">;
 export const sameSquare = (a: { building: string | null; zone: string | null; levelM: number | null }, b: typeof a) => a.building === b.building && a.zone === b.zone && a.levelM === b.levelM;
@@ -81,7 +81,7 @@ export function RoomsPage() {
     <PageTitle sub="The zones of each building, their rooms, and the panels on every wall and in the corridor. The 3D model shows the same.">Zones & Rooms</PageTitle>
     <div className="space-y-4">
       <nav aria-label="Buildings" className="flex flex-wrap gap-2">{buildings.map((b) => <button key={b.code} type="button" aria-pressed={b === building} onClick={() => setParams({ building: b.code! })} className={cn("min-h-11 rounded-md border bg-card px-3 text-sm font-medium hover:bg-raised", b === building && "border-accent bg-raised text-accent")}>{b.name} <span className="text-muted">{data.rooms.filter((r) => r.building === b.code).length}</span></button>)}</nav>
-      {zones.map((zone) => <Card key={key(zone)}><CardTitle>{zone ? `Zone ${zone}` : building.name}</CardTitle><div className="divide-y">{building.levels.map((levelM) => {
+      {zones.map((zone) => <Card key={key(zone)}><CardTitle>{zone ? `Zone ${zoneTitle(building.code, zone)}` : building.name}</CardTitle><div className="divide-y">{building.levels.map((levelM) => {
         const at = { building: building.code!, zone, levelM }, rooms = data.rooms.filter((r) => sameSquare(r, at)), others = named(at), where = `${zone ? `${zone}, ` : ""}${levelText(levelM)} m`;
         return <section key={levelM} aria-label={`${zone ? `Zone ${zone}` : building.name}, level ${levelText(levelM)} m`} className="space-y-3 py-3"><div className="flex min-h-11 flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-sm font-semibold">{levelText(levelM)} m</h3>{edit && <Button size="sm" aria-label={`Add room in ${where}`} onClick={() => setTarget({ mode: "new", at })}><Plus aria-hidden />Add room</Button>}</div>
           {rooms.length > 0 && <ul className="space-y-3">{rooms.map((r) => <RoomEntry key={r._id} room={r} items={data.items.filter((i) => i.roomId === r._id)} edit={edit} onTarget={setTarget} />)}</ul>}

@@ -67,7 +67,7 @@ export const wallsSchema = z.strictObject({
   /** Numbers the panels in list order, starting here. */
   from: z.number().int().min(1).max(POSITIONS).optional(),
 }).refine((v) => v.from === undefined || (v.wall && v.from + v.items.length - 1 <= POSITIONS), { path: ["from"], message: `A wall or a part of the corridor has positions 1 to ${POSITIONS}` });
-const roomPlace = { building: z.string().regex(/^[A-Z][A-Z0-9]{2}$/), zone: z.string().regex(/^[A-Z]\d$/).nullable(), levelM: z.number().min(-100).max(200) };
+const roomPlace = { building: z.string().regex(/^[A-Z][A-Z0-9]{2}$/), zone: z.string().regex(/^[A-Z]\d(-[12])?$/).nullable(), levelM: z.number().min(-100).max(200) };
 export const createRoomSchema = z.strictObject({ name: text(120), ...roomPlace, wall: z.enum(PLACEMENTS), /** Also puts the items in it that the documents place here, under this text. */ adopt: text(300).nullable().default(null) });
 export const patchRoomSchema = z.strictObject({ ...change, name: text(120), ...roomPlace, wall: z.enum(PLACEMENTS) });
 export const deleteRoomSchema = z.strictObject(change);

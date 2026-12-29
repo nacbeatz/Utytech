@@ -1,4 +1,4 @@
-import { CORRIDOR, PLACEMENTS, WALLS, type Placement, type Wall } from "@utilitytech/shared/types";
+import { CORRIDOR, inCorridor, PLACEMENTS, WALLS, type Placement, type Wall } from "@utilitytech/shared/types";
 
 export interface MapItem { _id: string; equipmentId: string; description: string | null; category: string; verified: boolean; building: string | null; zone: string | null; levelM: number | null; room: string | null; place: string | null; wall: Placement | null; position: number | null; roomId: string | null; revision: number }
 export interface MapRoom { _id: string; name: string; building: string; buildingName: string; zone: string | null; levelM: number; wall: Placement; revision: number }
@@ -8,7 +8,15 @@ export interface Spot { building: string; zone?: string; level?: string }
 /** "none" in the address stands for a zone or level the documents do not state. */
 export const key = (v: string | number | null) => v === null ? "none" : String(v);
 
-export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; w: number; d: number; items: MapItem[]; rooms: MapRoom[] }
+/** What stands in a zone, in the site owner's words (29/12/2026). Said of F10 only. */
+const USE: Record<string, string> = { "F10|A2-1": "Furnace", "F10|A2-2": "IS Machine" };
+export const zoneUse = (building: string | null, zone: string | null) => USE[`${building}|${zone}`] ?? null;
+/** "A2-2, IS Machine", or the zone alone. */
+export const zoneTitle = (building: string | null, zone: string) => [zone, zoneUse(building, zone)].filter(Boolean).join(", ");
+/** A2 has parts when A2-1 or A2-2 is a zone too. */
+export const hasParts = (zone: string | null, zones: string[]) => zone !== null && zones.some((z) => z.startsWith(`${zone}-`));
+
+export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; w: number; d: number; items: MapItem[]; rooms: MapRoom[]; /** A zone with two parts, for what is recorded without its part. It lies over both, so it has no floor of its own. */ whole: boolean }
 export interface Block { code: string; name: string; /** The main hall, without a part that lies beside it. */ min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number; label: [number, number] }[]; levels: number[] }
 export interface Landmark extends Rect { name: string; short: string }
 export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; landmarks: Landmark[]; links: Rect[]; paved: Rect[]; roundabout: { x: number; z: number } | null; /** The truck parking behind the Guard house. */ parking: Rect | null; conveyor: { from: [number, number, number]; to: [number, number, number] } | null }
@@ -22,7 +30,7 @@ export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplace
 type Corners = [number, number, number, number];
 export const REAL = 0.452;
 const DRAWN = 14 / 56.6, ORIGIN = [504.8, 443.9] as const;
-const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corners> => ({ A1: [x0, 443.9, x1, 649.6], A2: [x0, 649.6, x1, 838.9], A3: [x0, 838.9, x1, 921.5], A4: [a4[0], 838.9, a4[1], 921.5] });
+const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corners> => ({ A1: [x0, 443.9, x1, 649.6], A2: [x0, 649.6, x1, 838.9], "A2-1": [x0, 649.6, x1, 744.3], "A2-2": [x0, 744.3, x1, 838.9], A3: [x0, 838.9, x1, 921.5], A4: [a4[0], 838.9, a4[1], 921.5] });
 const PLAN: Record<string, Record<string, Corners>> = {
   // A4 is one area on the plan, between the two A3 areas. Each furnace building keeps its own records, so each gets the half on its side.
   F20: hall(527.6, 670.5, [476.4, 527.6]), F10: hall(282.3, 425.2, [425.2, 476.4]),
@@ -57,7 +65,10 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
     const base = plan ? rect(Object.values(plan)[0]!) : { x: px(60) + ZONE.width / 2, z: -unplaced.length * 40, w: ZONE.width, d: ZONE.depth }, end = plan ? (alone === code ? Math.min(...Object.values(plan).map((c) => pz(c[3]))) : pz(1167.5)) - GAP : base.z + ZONE.depth / 2;
     if (!plan) unplaced.push(b.name);
     const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
-    for (const { zone, r } of places) for (const level of b.levels) cells.push({ id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level) });
+    for (const { zone, r } of places) for (const level of b.levels) {
+      const cell: Cell = { id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level), whole: hasParts(zone, b.zones) };
+      if (!cell.whole || cell.items.length || cell.rooms.length) cells.push(cell);
+    }
     const known = places.filter((p) => p.known), main = (known.length ? known : places).filter((p, _, all) => p.r.x === all[0]!.r.x);
     blocks.push({ code, name: b.name, min: [main[0]!.r.x - main[0]!.r.w / 2, Math.min(...b.levels), Math.min(...main.map((p) => p.r.z - p.r.d / 2))], max: [main[0]!.r.x + main[0]!.r.w / 2, Math.max(...b.levels) + 2.5, Math.max(...main.map((p) => p.r.z + p.r.d / 2))], levels: b.levels,
       zones: b.zones.length ? places.map(({ zone, r, known }) => ({ name: zone ?? "Zone ?", z: r.z, label: !known || main.some((p) => p.r === r) ? [r.x + r.w / 2 + 2.5, r.z] : [r.x, r.z - r.d / 2 - 2.5] })) : [] });
@@ -117,6 +128,11 @@ function row(items: Standing[], own: number[]) {
 }
 /** Panels in a row, each with its long side along the wall. A few keep a normal size in the middle, instead of filling it. */
 function line(r: Rect, place: Placement, items: Standing[], own: number[], out: Box[]) {
+  // On a long wall the numbered ones start at its left end, and those without a number stay in the middle.
+  const numbered = own.filter((n) => items[n]!.position), loose = own.filter((n) => !items[n]!.position), [ax, az] = RIGHTWARD[place], size = ax ? r.w : r.d, taken = row(items, numbered).length * 2.6;
+  if (!inCorridor(place) && numbered.length && loose.length && taken + loose.length * 1.3 <= size / 2) {
+    const by = (taken - size) / 2; line({ ...r, x: r.x + ax * by, z: r.z + az * by, ...(ax ? { w: taken } : { d: taken }) }, place, items, numbered, out); line(r, place, items, loose, out); return;
+  }
   const { slots, length } = row(items, own), [ox, oz] = OUTWARD[place], [rx, rz] = RIGHTWARD[place], thick = rx ? r.d : r.w, pitch = Math.min(2.6, (rx ? r.w : r.d) / length), long = pitch * 0.84, short = Math.min(long * 0.45, thick * 0.8), back = (thick - short) / 2;
   for (const [n, slot] of slots) { const t = (slot - (length - 1) / 2) * pitch; out[n] = { x: r.x + rx * t + ox * back, z: r.z + rz * t + oz * back, w: rx ? long : short, d: rx ? short : long, h: Math.min(2, long) }; }
 }
@@ -136,11 +152,16 @@ export function stand(r: Rect, items: Standing[]): Box[] {
   return out;
 }
 const ROOM_DEPTH = 4.4, CORRIDOR_ROOM = 3.2;
+/** A room along a wall gets deep enough for the panels on its two short walls to keep a normal size, as long as it takes no more than 30% of the zone. */
+function roomDepth(wall: Wall, rooms: MapRoom[], items: (Standing & { roomId: string | null })[], across: number) {
+  const ends: Placement[] = OUTWARD[wall][0] ? ["left", "right"] : ["front", "back"], longest = Math.max(0, ...rooms.flatMap((r) => ends.map((p) => row(items, items.flatMap((i, n) => i.roomId === r._id && i.wall === p ? [n] : [])).length)));
+  return Math.max(ROOM_DEPTH, Math.min(longest * 2.6 + 0.6, across * 0.3));
+}
 /** One zone on one level: its rooms along their walls or in the corridor, and a box for every item, in list order. Places are measured from the middle of the zone. */
 export function furnish({ items, rooms, w = ZONE.width, d = ZONE.depth }: { items: (Standing & { roomId: string | null })[]; rooms: MapRoom[]; w?: number; d?: number }): { boxes: Box[]; rooms: (Rect & { room: MapRoom })[]; corridor: Rect | null } {
   const area: Rect = { x: 0, z: 0, w: w - 0.6, d: d - 0.6 }, out: Box[] = [], drawn: (Rect & { room: MapRoom })[] = [], of = (p: Placement) => rooms.filter((r) => r.wall === p).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const outside = items.flatMap((i, n) => rooms.some((r) => r._id === i.roomId) ? [] : [n]), here = (p: Placement | null) => outside.filter((n) => items[n]!.wall === p);
-  const floor = divide(area, needs((p) => Math.max(of(p).length ? p.startsWith("corridor_") ? CORRIDOR_ROOM : ROOM_DEPTH : 0, depthOf(p, items, here(p), 1.1))), here(null).length > 0);
+  const floor = divide(area, needs((p) => Math.max(of(p).length ? inCorridor(p) ? CORRIDOR_ROOM : roomDepth(p, of(p), items, OUTWARD[p][0] ? area.w : area.d) : 0, depthOf(p, items, here(p), 1.1))), here(null).length > 0);
   for (const p of PLACEMENTS) {
     // Panels on the same wall outside the rooms get a piece of their own, after the rooms.
     const own = of(p), panels = here(p), parts = split(floor.at[p], RIGHTWARD[p], own.length + (panels.length ? 1 : 0)).map((r) => own.length ? shrink(r, 0.25) : r);

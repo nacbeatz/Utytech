@@ -50,6 +50,9 @@ describe("interpretation never invents facts", () => {
   it("decodes the specification's location example and marks what is missing", () => {
     expect(parseLocationCode("UTB-Y(4)-9.0-XX")).toMatchObject({ buildingName: "Utility building", zone: "Y4", levelM: 9, room: null, uncertain: ["Room not specified"] });
     expect(parseLocationCode("UTB-Y(1-4)-9.0-XX")!.uncertain).toContain("Zone is recorded as a range");
+    expect(parseLocationCode("F10-A2-1-9.0-FPF")).toMatchObject({ building: "F10", zone: "A2-1", levelM: 9, room: "FPF" }); expect(parseLocationCode("F20-A2-2")).toMatchObject({ zone: "A2-2", levelM: null });
+    expect(parseLocationCode("F10-A2-5.5-UPS")).toMatchObject({ zone: "A2", levelM: 5.5, room: "UPS" }); expect(parseLocationCode("BAH-12.0-CPC")).toMatchObject({ zone: null, levelM: 12 }); expect(parseLocationCode("UTB-Y4--3.7")).toMatchObject({ zone: "Y4", levelM: -3.7 }); expect(parseLocationCode("F10-A2-3-9.0")?.zone).not.toBe("A2-3");
+    expect(placeOf({ building: "F10", zone: "A2-2", levelM: 0 }).zone).toBe("A2-2");
     expect(parseLocationCode("BAH-17.5")).toMatchObject({ building: "BAH", zone: null, levelM: 17.5 });
     expect(parseLocationCode("AWH-0.0")).toMatchObject({ building: "AWH", zone: null, levelM: 0 });
     for (const s of ["Warehouse Building", "TRG-?", "", null]) expect(parseLocationCode(s)).toBeNull();

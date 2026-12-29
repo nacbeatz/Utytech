@@ -84,7 +84,7 @@ export async function locationMap() {
   const items = list.filter((e) => e.locationId).map(({ locationId, locationVerified, wall, position, roomId, ...e }: any) => { const at = placeOf(locationId); return { ...e, wall: wall ?? null, position: position ?? null, roomId: roomId ?? null, verified: locationVerified, ...at, place: roomName.get(String(roomId)) ?? at.place }; });
   const names = LOCATION_CONVENTION.buildings, used = new Set(items.map((i) => i.building)), sorted = <T,>(own: T[], found: (T | null)[], by: (a: T, b: T) => number) => [...new Set([...own, ...found.filter((v): v is T => v !== null)])].sort(by);
   const codes: (string | null)[] = [...Object.keys(SITE_GRID), ...Object.keys(names).filter((c) => !SITE_GRID[c] && used.has(c)), ...(used.has(null) ? [null] : [])];
-  return { missing, items, rooms, buildings: codes.map((code) => { const own = items.filter((i) => i.building === code), g = code ? SITE_GRID[code] : undefined; return { code, name: code ? names[code] ?? code : "Other places", zones: sorted(g?.zones ?? [], own.map((i) => i.zone as string | null), (a, b) => a.localeCompare(b)), levels: sorted(g?.levels ?? [], own.map((i) => i.levelM as number | null), (a, b) => b - a) }; }) };
+  return { missing, items, rooms, buildings: codes.map((code) => { const own = items.filter((i) => i.building === code), g = code ? SITE_GRID[code] : undefined; return { code, name: code ? names[code] ?? code : "Other places", zones: sorted(g?.zones ?? [], [...own, ...rooms.filter((r) => r.building === code)].map((i) => i.zone as string | null), (a, b) => a.localeCompare(b)), levels: sorted(g?.levels ?? [], own.map((i) => i.levelM as number | null), (a, b) => b - a) }; }) };
 }
 
 export async function equipmentDetail(ref: string) {

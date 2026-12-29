@@ -119,7 +119,7 @@ describe("specification §12 and §17", () => {
   });
   it("sorts located equipment into buildings, zones and levels", async () => {
     const m = (await ctx.as("viewer").get("/locations/map").expect(200)).body, at = (id: string) => m.items.find((i: any) => i.equipmentId === id);
-    expect(m.buildings.slice(0, 3).map((b: any) => [b.code, b.zones, b.levels])).toEqual([["UTB", ["Y1", "Y2", "Y3", "Y4"], [9, 5.5, 0, -3.7]], ["F10", ["A1", "A2", "A3", "A4"], [9, 5.5, 0]], ["F20", ["A1", "A2", "A3", "A4"], [9, 5.5, 0]]]);
+    expect(m.buildings.slice(0, 3).map((b: any) => [b.code, b.zones, b.levels])).toEqual([["UTB", ["Y1", "Y2", "Y3", "Y4"], [9, 5.5, 0, -3.7]], ["F10", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]], ["F20", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]]]);
     expect(at("UT-MDP")).toMatchObject({ building: "UTB", zone: "Y1", levelM: 5.5, room: "LVR", place: "Low voltage room" }); expect(at("IN-UP")).toBeUndefined();
     expect(m.missing).toBe((await ctx.as("viewer").get("/equipment?location=missing")).body.total);
   });
@@ -263,6 +263,8 @@ describe("technical corrections", () => {
     const admin = ctx.as("administrator"), get = async () => (await ctx.as("viewer").get("/equipment/IN-UP")).body, e = await get(); expect(e.stated).toMatchObject({ place: null, locationNote: null });
     const send = (revision: number, code: string | null, description: string | null) => admin.patch(`/equipment/${e._id}/location`).send({ revision, reason: "Register", code, description }).expect(200);
     const r = (await send(e.revision, "F10-A2-5.5", "Level 5.5 | Cold end +5.5, near stairs PF27 / PS33")).body; expect(r).toMatchObject({ location: { room: null, roomName: null, uncertain: [] }, stated: { place: "Cold end +5.5, near stairs PF27 / PS33" } });
+    // Recorded without its part, so A2 itself is listed too.
+    expect((await ctx.as("viewer").get("/locations/map")).body.buildings.find((b: any) => b.code === "F10").zones).toEqual(["A1", "A2", "A2-1", "A2-2", "A3", "A4"]);
     await admin.patch(`/equipment/${e._id}`).send({ revision: r.revision, reason: "x", category: "UPS", description: "Utility UPS (120 kVA per SLD), 400/230 V" }).expect(200); expect(await get()).toMatchObject({ voltage: null, stated: { voltage: "400/230 V", power: "120 kVA" } });
     await admin.patch(`/equipment/${e._id}`).send({ revision: r.revision + 1, reason: "cleanup", category: e.category, description: e.description }).expect(200); await send(r.revision + 2, null, null); expect((await get()).location).toBeNull();
   });

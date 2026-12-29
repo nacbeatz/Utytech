@@ -89,6 +89,28 @@ describe("3D model layout", () => {
     const row = furnish({ items: [], rooms: [room("r10", "front"), room("r2", "front")] }).rooms; expect(row.map((r) => r.room.name)).toEqual(["r2", "r10"]); expect(row[0]!.z).toBeLessThan(row[1]!.z);
     expect(siteLayout({ ...map, rooms: [room("r1", "back")] }).cells.find((c) => c.id === "UTB|Y1|0")!.rooms).toHaveLength(1);
   });
+  it("splits A2 as on the site plan, and shows A2 itself only for what is recorded without its part", () => {
+    const item = (zone: string, levelM: number): any => ({ _id: `${zone}${levelM}`, equipmentId: "X", building: "F10", zone, levelM, wall: null, position: null, roomId: null }), zones = ["A1", "A2", "A2-1", "A2-2", "A3", "A4"];
+    const s = siteLayout({ ...map, rooms: [], buildings: [{ code: "F10", name: "F10", zones, levels: [9, 0] }], items: [item("A2", 0), item("A2-1", 9)] }), cell = (id: string) => s.cells.find((c) => c.id === `F10|${id}`);
+    const a1 = cell("A1|0")!, one = cell("A2-1|0")!, two = cell("A2-2|0")!, a3 = cell("A3|0")!, all = cell("A2|0")!; expect(cell("A2|9")).toBeUndefined(); expect(all.whole).toBe(true); expect(one.whole).toBe(false); expect(cell("A2-1|9")!.items).toHaveLength(1);
+    // From the Batch house to the warehouse, without gaps; both parts together are A2.
+    for (const [a, b] of [[a1, one], [one, two], [two, a3]] as const) expect(a.z - a.d / 2).toBeCloseTo(b.z + b.d / 2); expect(one.d + two.d).toBeCloseTo(all.d); expect(one.d).toBeCloseTo(two.d, 0); expect(one.w).toBeCloseTo(all.w);
+  });
+  it("makes a room deeper for many panels on its short wall, but not in a small zone", () => {
+    // The right-back corner of the warehouse: six panels at the back end of a room along the right wall.
+    const room: MapRoom = { _id: "r", name: "r", building: "AWH", buildingName: "W", zone: null, levelM: 0, wall: "right", revision: 0 }, six = Array.from({ length: 6 }, (_, i) => ({ roomId: "r", wall: "back" as const, position: i + 1 })), items = [...six, { roomId: "r", wall: "right" as const, position: null }];
+    const big = furnish({ items, rooms: [room], w: 82, d: 60 }), small = furnish({ items, rooms: [room] });
+    for (const b of big.boxes) expect(Math.max(b.w, b.d)).toBeGreaterThan(2); expect(big.rooms[0]!.d).toBeLessThan(60 * 0.3); expect(small.rooms[0]!.d).toBeLessThan(4.5);
+    for (const f of [big, small]) { clear(f.boxes); inside(f.boxes, f.rooms[0]!); }
+    for (const b of big.boxes.slice(0, 6)) { expect(b.x).toBeLessThan(-38); expect(b.z).toBeLessThan(-10); }
+  });
+  it("goes round the corner: numbered panels start at the left end of a long wall, one without a number stays in the middle", () => {
+    const room: MapRoom = { _id: "r", name: "r", building: "AWH", buildingName: "W", zone: null, levelM: 0, wall: "right", revision: 0 }, on = (wall: "back" | "right", position: number | null) => ({ roomId: "r", wall, position });
+    const f = furnish({ items: [on("back", 1), on("back", 2), on("back", 3), on("right", 1), on("right", 2), on("right", 3), on("right", null)], rooms: [room], w: 82, d: 60 }), b = f.boxes; clear(b); inside(b, f.rooms[0]!);
+    // Back wall: towards the warehouse's right side. Right wall: from the back towards the road.
+    expect(b[0]!.z).toBeGreaterThan(b[1]!.z); expect(b[1]!.z).toBeGreaterThan(b[2]!.z); expect(b[3]!.x).toBeLessThan(b[4]!.x); expect(b[4]!.x).toBeLessThan(b[5]!.x);
+    expect(Math.hypot(b[3]!.x - b[2]!.x, b[3]!.z - b[2]!.z)).toBeLessThan(4); expect(b[5]!.x).toBeLessThan(-30); expect(Math.abs(b[6]!.x)).toBeLessThan(2); for (const x of b) expect(Math.max(x.w, x.d)).toBeGreaterThan(2);
+  });
   it("puts the corridor in the middle, from the entrance to the back, clear of the walls and of loose panels", () => {
     const area = { x: 0, z: 0, w: ZONE.width - 0.6, d: ZONE.depth - 0.6 }, center = (l: Box[]) => [l.reduce((a, b) => a + b.x, 0) / l.length, l.reduce((a, b) => a + b.z, 0) / l.length] as [number, number];
     for (const n of [1, 4, 20]) {

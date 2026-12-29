@@ -54,7 +54,7 @@ export const Facts = ({ children }: { children: ReactNode }) => <dl className="g
 export const Flags = ({ flags }: { flags: string[] }) => flags.length ? <ul className="flex flex-wrap gap-1.5">{flags.map((f) => <li key={f}><Badge tone="warn">{flagText(f)}</Badge></li>)}</ul> : null;
 
 export const levelText = (m: number) => `${m > 0 ? "+" : ""}${m.toFixed(1)}`;
-export const locationUrl = (l: Pick<SiteLocation, "building" | "zone" | "levelM">) => `/locations?${new URLSearchParams({ building: l.building ?? "none", zone: l.zone && /^[A-Z]\d$/.test(l.zone) ? l.zone : "none", level: l.levelM === null ? "none" : String(l.levelM) })}`;
+export const locationUrl = (l: Pick<SiteLocation, "building" | "zone" | "levelM">) => `/locations?${new URLSearchParams({ building: l.building ?? "none", zone: l.zone && /^[A-Z]\d(-[12])?$/.test(l.zone) ? l.zone : "none", level: l.levelM === null ? "none" : String(l.levelM) })}`;
 export function LocationLine({ location, verified }: { location: SiteLocation | null; verified: boolean }) {
   if (!location) return <span className="inline-flex items-center gap-1 text-sm text-warn-text"><MapPin aria-hidden className="size-4" />Location unknown</span>;
   return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted"><MapPin aria-hidden className="size-4" /><span>{location.code ? <span className="id text-text">{location.code}</span> : location.description}{location.code && location.place && <span>, {location.place}</span>}</span>{!verified && <span className="text-xs text-warn-text">not verified</span>}</span>;

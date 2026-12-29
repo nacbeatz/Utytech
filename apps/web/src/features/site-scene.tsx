@@ -9,7 +9,7 @@ import { useTheme } from "@/hooks/index.ts";
 import { wallBearing, WALLS, type Wall } from "@utilitytech/shared/types";
 import { cn, Notice } from "@/components/ui.tsx";
 import { equipmentUrl, levelText } from "@/components/records.tsx";
-import { floorsOf, key, furnish, OUTWARD, places, shortName, siteLayout, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
+import { floorsOf, key, furnish, OUTWARD, places, shortName, siteLayout, zoneTitle, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
 
 const ROOM_HEIGHT = 2.6, /** Far enough to see the whole site on a phone. */ FAR = 1200;
 interface Label { id: string; text: string; at: THREE.Vector3; /** The whole name. A phone shows the short one, "text", instead. */ full?: string; building?: string; item?: string; position?: number | null; /** A numbered place on the ground floor plan. */ place?: number; /** Marks a height, so it may not move. */ fixed?: boolean; /** Metres across. The name lies on this area, and shows only when there is room for it. */ span?: number }
@@ -50,17 +50,18 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   const [pressed, setPressed] = useState<number[]>([]), floors = floorsOf(blocks, part ? shown : []), wanted = pressed.filter((l) => floors.includes(l)), layers = wanted.length && spot?.level && spot.level !== "none" ? [...new Set([...wanted, Number(spot.level)])] : wanted, layerKey = layers.join();
   const visible = useMemo(() => cells.filter((c) => shown.some((b) => b.code === c.building) && (!layers.length || layers.includes(c.level))), [cells, shown, layerKey]);
   const square = useMemo(() => spot?.zone && spot.level ? visible.find((c) => c.building === spot.building && key(c.zone) === spot.zone && key(c.level) === spot.level) : undefined, [visible, spot?.building, spot?.zone, spot?.level]);
-  labels.current = useMemo((): Label[] => [
-    ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: z.name, at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.max[2] + 4) }))]
+  labels.current = useMemo((): Label[] => {
+    // The numbers of the ground floor plan, on that floor. They cannot move, so zone names go round them. Names of rooms and panels come before them.
+    const named = layers.length > 0 || !!square, numbers = (square ? square.level === 0 : layers.length ? layers.includes(0) : !!focused) ? places.filter((p) => shown.some((b) => b.code === p.building)).map((p): Label => ({ id: `p${p.n}`, text: String(p.n), place: p.n, fixed: true, at: new THREE.Vector3(p.x, 0.2, p.z) })) : [];
+    return [...(named ? [] : numbers), ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: zoneTitle(focused.code, z.name), at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.max[2] + 4) }))]
       : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, layers[0]!, b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : []), ...(parking ? [{ id: "parking", text: "P", full: "Truck parking", fixed: true, span: 24, at: new THREE.Vector3(parking.x, 0, parking.z) }] : [])] : [])]),
     ...(layers.length || square ? (square ? [square] : visible).flatMap((c) => { const f = furnish(c); return [
       ...(f.corridor ? [{ id: `k${c.id}`, text: "Corridor", at: new THREE.Vector3(c.x + f.corridor.x + f.corridor.w / 2, c.level + 0.1, c.z + f.corridor.z) } satisfies Label] : []),
       ...f.rooms.map((r): Label => { const [x, z] = OUTWARD[r.room.wall]; return { id: `r${r.room._id}`, text: r.room.name, at: new THREE.Vector3(c.x + r.x + x * r.w / 2, c.level + ROOM_HEIGHT + 0.6, c.z + r.z + z * r.d / 2) }; }),
       ...f.boxes.map((b, n): Label => ({ id: `i${c.items[n]!._id}`, text: c.items[n]!.equipmentId, item: c.items[n]!.equipmentId, position: c.items[n]!.position, at: new THREE.Vector3(c.x + b.x, c.level + b.h * 1.25, c.z + b.z) })),
     ]; }) : []),
-    // The numbers of the ground floor plan, on that floor.
-    ...((square ? square.level === 0 : layers.length ? layers.includes(0) : !!focused) ? places.filter((p) => shown.some((b) => b.code === p.building)).map((p): Label => ({ id: `p${p.n}`, text: String(p.n), place: p.n, fixed: true, at: new THREE.Vector3(p.x, 0.2, p.z) })) : []),
-  ], [shown, focused, part, landmarks, roundabout, parking, visible, square, layerKey]);
+    ...(named ? numbers : []),
+  ]; }, [shown, focused, part, landmarks, roundabout, parking, visible, square, layerKey]);
 
   // One renderer per view. It draws only when something changed, so an open page costs no power.
   useEffect(() => {
@@ -135,9 +136,9 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
     for (const c of visible) {
       const chosen = spot?.building === c.building && spot.zone === key(c.zone) && spot.level === key(c.level), full = c.items.length + c.rooms.length > 0, plan = furnish(c), slab = new THREE.BoxGeometry(c.w - 0.4, 0.3, c.d - 0.4);
       const floor = new THREE.Mesh(slab, new THREE.MeshLambertMaterial({ color: chosen ? accent : plate, transparent: true, opacity: chosen ? 0.45 : over(c) ? 0.05 : full ? 0.7 : 0.12, depthWrite: false }));
-      floor.position.set(c.x, c.level - 0.15, c.z); floor.userData.cell = c; s.content.add(floor);
+      floor.position.set(c.x, c.level - 0.15, c.z); floor.userData.cell = c;
       const rim = new THREE.LineSegments(new THREE.EdgesGeometry(slab), new THREE.LineBasicMaterial({ color: chosen ? accent : full ? muted : line }));
-      rim.position.copy(floor.position); s.content.add(rim);
+      rim.position.copy(floor.position); if (!c.whole || chosen) s.content.add(floor, rim);
       // The corridor is drawn once something stands in it.
       if (plan.corridor && !over(c)) { const k = plan.corridor, strip = new THREE.Mesh(new THREE.BoxGeometry(k.w, 0.08, k.d), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.35, depthWrite: false })); strip.position.set(c.x + k.x, c.level + 0.04, c.z + k.z); s.content.add(strip); }
       for (const r of plan.rooms) {
