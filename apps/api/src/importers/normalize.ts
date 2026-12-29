@@ -209,11 +209,8 @@ export function parseLocationCode(code: string | null, convention = LOCATION_CON
 export const SITE_HEADING = 90;
 /** A2-1 and A2-2 are the two parts of A2 on the Site Mobilisation Plan (12/03/2025). Most documents say only A2; that zone is listed as long as something is recorded there. */
 /** Site owner (28/12/2026): zones Y in Utility and A in the furnace buildings, with these levels. Shown even where nothing is recorded yet. */
-export const SITE_GRID: Record<string, { zones: string[]; levels: number[]; /** Zones with fewer levels than their building. */ only?: Record<string, number[]> }> = {
-  UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, 
-  // Site owner (29/12/2026): A1 has the ground floor only, in both furnace buildings.
-  F10: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0], only: { A1: [0] } },
-  F20: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0], only: { A1: [0] } },
+export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = {
+  UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] },
   // Site owner (29/12/2026): panels stand in a room on its right side at 0.0. No zones are known.
   AWH: { zones: [], levels: [0] },
 };

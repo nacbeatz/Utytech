@@ -2,8 +2,7 @@ import { CORRIDOR, inCorridor, PLACEMENTS, WALLS, type Placement, type RoomPlace
 
 export interface MapItem { _id: string; equipmentId: string; description: string | null; category: string; verified: boolean; building: string | null; zone: string | null; levelM: number | null; room: string | null; place: string | null; wall: Placement | null; position: number | null; roomId: string | null; revision: number }
 export interface MapRoom { _id: string; name: string; building: string; buildingName: string; zone: string | null; levelM: number; wall: RoomPlace; revision: number }
-export interface SiteMap { rooms: MapRoom[]; buildings: { code: string | null; name: string; zones: string[]; levels: number[]; /** Levels of the zones that have fewer than their building. */ zoneLevels?: Record<string, number[]> }[]; items: MapItem[]; missing: number }
-export const levelsOf = (b: Pick<SiteMap["buildings"][number], "levels" | "zoneLevels">, zone: string | null) => (zone && b.zoneLevels?.[zone]) || b.levels;
+export interface SiteMap { rooms: MapRoom[]; buildings: { code: string | null; name: string; zones: string[]; levels: number[] }[]; items: MapItem[]; missing: number }
 export interface Spot { building: string; zone?: string; level?: string }
 
 /** "none" in the address stands for a zone or level the documents do not state. */
@@ -20,7 +19,7 @@ export const zoneTitle = (building: string | null, zone: string) => [zone, zoneU
 export const hasParts = (zone: string | null, zones: string[]) => zone !== null && zones.some((z) => z.startsWith(`${zone}-`));
 
 export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; w: number; d: number; items: MapItem[]; rooms: MapRoom[]; /** A zone with two parts, for what is recorded without its part. It lies over both, so it has no floor of its own. */ whole: boolean; /** Something in the middle that rises through the levels above. */ tower?: { name: string; top: number } }
-export interface Block { code: string; name: string; /** The main hall, without a part that lies beside it. */ min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number; label: [number, number] }[]; levels: number[]; /** Where the name of each level stands: at the left end of the zones that have it. */ ends: number[]; /** Corner posts along the length, and how high they go. */ posts: { z: number; top: number }[] }
+export interface Block { code: string; name: string; /** The main hall, without a part that lies beside it. */ min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number; label: [number, number] }[]; levels: number[] }
 export interface Landmark extends Rect { name: string; short: string }
 export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; landmarks: Landmark[]; links: Rect[]; paved: Rect[]; roundabout: { x: number; z: number } | null; /** The truck parking behind the Guard house. */ parking: Rect | null; conveyor: { from: [number, number, number]; to: [number, number, number] } | null }
 
@@ -68,16 +67,12 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
     const base = plan ? rect(Object.values(plan)[0]!) : { x: px(60) + ZONE.width / 2, z: -unplaced.length * 40, w: ZONE.width, d: ZONE.depth }, end = plan ? (alone === code ? Math.min(...Object.values(plan).map((c) => pz(c[3]))) : pz(1167.5)) - GAP : base.z + ZONE.depth / 2;
     if (!plan) unplaced.push(b.name);
     const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
-    for (const { zone, r } of places) for (const level of levelsOf(b, zone)) {
+    for (const { zone, r } of places) for (const level of b.levels) {
       const cell: Cell = { id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level), whole: hasParts(zone, b.zones), tower: TOWERS[`${code}|${key(zone)}|${level}`] };
       if (!cell.whole || cell.items.length || cell.rooms.length) cells.push(cell);
     }
     const known = places.filter((p) => p.known), main = (known.length ? known : places).filter((p, _, all) => p.r.x === all[0]!.r.x);
-    // Posts at both ends, and where a zone with fewer levels meets its neighbour.
-    const row = main.filter((p) => !hasParts(p.zone, b.zones)).sort((p, q) => q.r.z - p.r.z), top = (p: (typeof row)[number]) => { const l = levelsOf(b, p.zone); return Math.max(...l) + (l.length > 1 ? 0 : 2.5); };
-    const posts = [{ z: row[0]!.r.z + row[0]!.r.d / 2 - 0.2, top: top(row[0]!) }, ...row.slice(1).flatMap((p, i) => top(p) === top(row[i]!) ? [] : [{ z: p.r.z + p.r.d / 2, top: Math.max(top(p), top(row[i]!)) }]), { z: row.at(-1)!.r.z - row.at(-1)!.r.d / 2 + 0.2, top: top(row.at(-1)!) }];
-    const ends = b.levels.map((l) => Math.max(...(row.some((p) => levelsOf(b, p.zone).includes(l)) ? row.filter((p) => levelsOf(b, p.zone).includes(l)) : row).map((p) => p.r.z + p.r.d / 2)));
-    blocks.push({ code, ends, posts, name: b.name, min: [main[0]!.r.x - main[0]!.r.w / 2, Math.min(...b.levels), Math.min(...main.map((p) => p.r.z - p.r.d / 2))], max: [main[0]!.r.x + main[0]!.r.w / 2, Math.max(...b.levels) + 2.5, Math.max(...main.map((p) => p.r.z + p.r.d / 2))], levels: b.levels,
+    blocks.push({ code, name: b.name, min: [main[0]!.r.x - main[0]!.r.w / 2, Math.min(...b.levels), Math.min(...main.map((p) => p.r.z - p.r.d / 2))], max: [main[0]!.r.x + main[0]!.r.w / 2, Math.max(...b.levels) + 2.5, Math.max(...main.map((p) => p.r.z + p.r.d / 2))], levels: b.levels,
       zones: b.zones.length ? places.map(({ zone, r, known }) => ({ name: zone ?? "Zone ?", z: r.z, label: !known || main.some((p) => p.r === r) ? [r.x + r.w / 2 + 2.5, r.z] : [r.x, r.z - r.d / 2 - 2.5] })) : [] });
   }
   const bah = blocks.find((b) => b.code === "BAH"), utb = blocks.find((b) => b.code === "UTB");

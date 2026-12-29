@@ -55,7 +55,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   labels.current = useMemo((): Label[] => {
     // The numbers of the ground floor plan, on that floor. They cannot move, so zone names go round them. Names of rooms and panels come before them.
     const named = layers.length > 0 || !!square, numbers = (square ? square.level === 0 : layers.length ? layers.includes(0) : !!focused) ? places.filter((p) => shown.some((b) => b.code === p.building)).map((p): Label => ({ id: `p${p.n}`, text: String(p.n), place: p.n, fixed: true, at: new THREE.Vector3(p.x, 0.2, p.z) })) : [];
-    return [...(named ? [] : numbers), ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: zoneTitle(focused.code, z.name), at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l, i): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.ends[i]! + 4) }))]
+    return [...(named ? [] : numbers), ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: zoneTitle(focused.code, z.name), at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.max[2] + 4) }))]
       : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, layers[0]!, b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : []), ...(parking ? [{ id: "parking", text: "P", full: "Truck parking", fixed: true, span: 24, at: new THREE.Vector3(parking.x, 0, parking.z) }] : [])] : [])]),
     ...(layers.length || square ? (square ? [square] : visible).flatMap((c) => { const f = furnish(c); return [
       ...(f.corridor ? [{ id: `k${c.id}`, text: "Corridor", at: new THREE.Vector3(c.x + f.corridor.x + f.corridor.w / 2, c.level + 0.1, c.z + f.corridor.z) } satisfies Label] : []),
@@ -163,8 +163,8 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
     }
     // Corner posts tie the floors of one building together.
     for (const b of layers.length ? [] : shown) {
-      const x = [b.min[0] + 0.2, b.max[0] - 0.2], foot = Math.min(0, ...b.levels);
-      const posts = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(x.flatMap((px) => b.posts.flatMap(({ z, top }) => [new THREE.Vector3(px, foot, z), new THREE.Vector3(px, top, z)]))), new THREE.LineBasicMaterial({ color: muted, transparent: true, opacity: 0.8 }));
+      const x = [b.min[0] + 0.2, b.max[0] - 0.2], z = [b.min[2] + 0.2, b.max[2] - 0.2], y = b.levels, top = Math.max(...y) + (y.length > 1 ? 0 : 2.5);
+      const posts = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(x.flatMap((px) => z.flatMap((pz) => [new THREE.Vector3(px, Math.min(0, ...y), pz), new THREE.Vector3(px, top, pz)]))), new THREE.LineBasicMaterial({ color: muted, transparent: true, opacity: 0.8 }));
       s.content.add(posts);
     }
     if (!focused && !layers.length && conveyor && ["BAH", "UTB"].every((c) => shown.some((b) => b.code === c))) {

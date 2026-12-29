@@ -290,7 +290,9 @@ for (const width of [700, 1280, 1920]) test(`every page uses the full width at $
   await page.goto("/locations?building=UTB"); const card = async (name: string) => (await page.locator("main section", { has: page.getByRole("heading", { level: 2, name, exact: true }) }).boundingBox())!; await expect(model).toHaveAttribute("data-ready", "true");
   const left = await card("3D model"), right = await card("Utility building"); if (width >= 1100) { expect(right.y).toBe(left.y); expect(right.x).toBeGreaterThan(left.x + left.width); } else expect(right.y).toBeGreaterThan(left.y + left.height);
   // The chosen square opens straight under the building, in the same column.
-  await page.goto("/locations?building=UTB&zone=Y1&level=5.5"); const square = await card("Zone Y1, level +5.5 m"), above = await card("Utility building"); expect(Math.round(square.x)).toBe(Math.round(above.x)); expect(Math.round(square.y - above.y - above.height)).toBe(16); await noOverflow(page);
+  await page.goto("/locations?building=UTB&zone=Y1&level=5.5"); await expect(model).toHaveAttribute("data-ready", "true");
+  // The page can still scroll to the square between two readings, so they are taken again until they belong together.
+  await expect.poll(async () => { const square = await card("Zone Y1, level +5.5 m"), above = await card("Utility building"); return [square.x - above.x, square.y - above.y - above.height].map(Math.round); }).toEqual([0, 16]); await noOverflow(page);
 });
 
 for (const width of [320, 1280]) test(`make a room, put panels in it by number, and see it in 3D at ${width} px`, async ({ page }) => {
