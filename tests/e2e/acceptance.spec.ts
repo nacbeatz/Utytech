@@ -130,10 +130,17 @@ for (const width of [320, 1280]) test(`an administrator adds the load of a circu
   const drawn = page.getByTestId("network").getByRole("button", { name: load, exact: true }); await expect(drawn).toBeVisible(); await expect(drawn).toHaveClass(/text-ok-text/);
   await expect(page.getByText("Green boxes are loads")).toBeVisible();
   if (process.env.SHOT) { await page.getByTestId("network").screenshot({ path: `${process.env.SHOT}/green-${width}.png` }); await page.getByTestId("outgoing").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/load-list-${width}.png` }); }
+  const edit = row.getByRole("button", { name: `Edit load of B${width}` }); await edit.click(); await expect(d.getByLabel("Load or destination")).toHaveValue(load); await expect(d.getByLabel("Reason or evidence")).toHaveValue("Label in the panel"); await expect(d.getByRole("button", { name: "Save load" })).toBeDisabled();
+  await d.getByLabel("Load or destination").fill(`${load} B`); await d.getByRole("button", { name: "Save load" }).click(); await expect(d).toHaveCount(0); await expect(row).toContainText(`${load} B`);
+  await page.goto("/equipment/SYNC-9?tab=electrical"); await expect(page.getByRole("button", { name: "Edit load of 02.BA001" })).toBeVisible(); await expect(page.getByRole("button", { name: "Edit load of 01.BA001" })).toHaveCount(0); await expect(page.getByRole("button", { name: "Edit load of 07.BA001" })).toHaveCount(0);
+  await page.goto("/equipment/TR-DP9.4?tab=electrical"); const old = page.getByTestId("outgoing").getByRole("listitem").filter({ has: page.getByRole("button", { name: `W${width}`, exact: true }) }), name = `Load bank ${width}`;
+  await old.getByRole("button", { name: `Edit load of W${width}` }).click(); await expect(d).toContainText("The workbook says “Load bank”"); await d.getByLabel("Load or destination").fill(name); await d.getByLabel("Reason or evidence").fill("Label in the panel"); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/edit-form-${width}.png` });
+  await d.getByRole("button", { name: "Save load" }).click(); await expect(d).toHaveCount(0); await expect(old).toContainText(name); await noOverflow(page); if (process.env.SHOT) { await old.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/edit-list-${width}.png` }); }
+  await old.getByRole("button", { name: `W${width}`, exact: true }).click(); await expect(d).toContainText("The workbook says “Load bank”");
   await page.goto(`/search?q=C${width}`); await expect(page.getByRole("main")).toContainText(load); await noOverflow(page);
 });
 test("others see that a load is missing, without a button to add it", async ({ page }) => {
-  await signIn(page, "engineer"); await page.goto("/circuits?flag=no_destination_recorded"); await expect(page.getByLabel("Filter circuits")).toHaveValue("noload"); await expect(page.getByRole("button", { name: /Add load/ })).toHaveCount(0);
+  await signIn(page, "engineer"); await page.goto("/circuits?flag=no_destination_recorded"); await expect(page.getByLabel("Filter circuits")).toHaveValue("noload"); await page.goto("/equipment/UT-DPG.3?tab=electrical"); await expect(page.getByTestId("outgoing")).toContainText("Pump room lighting"); await expect(page.getByRole("button", { name: /(Add|Edit) load/ })).toHaveCount(0);
 });
 
 test("a failed insulation test stays in sight while the details are closed", async ({ page }) => {

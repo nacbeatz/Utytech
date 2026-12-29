@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Plus } from "lucide-react";
+import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router";
 import type { Provenance } from "@utilitytech/shared/types";
 import { patch, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
@@ -38,23 +38,31 @@ export function LoadInput({ value, onChange, ...p }: { value: string; onChange: 
   return <><Input {...p} maxLength={200} list={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} placeholder="e.g. Conveyor C1932, Lighting" /><datalist id={id}>{[...new Set([...(data?.equipment ?? []).map((e) => e.equipmentId), ...named])].map((t) => <option key={t} value={t} />)}</datalist></>;
 }
 export const LOAD_HINT = "The exact identifier of registered equipment links to it";
-/** What a person entered can be changed again. The words of the workbook cannot. */
-export const loadIsOpen = (c: Circuit) => !c.destinationText || (!!c.provenance.destinationText && !c.provenance.destinationText.cell);
+/** The panel's own supply and bus couplings are rows in the same list, but they are not loads. */
+export const loadIsOpen = (c: Circuit) => !c.assumedSupply && !c.documentedSupply && !c.incomerRow && c.kind !== "incomer" && c.kind !== "coupling";
+/** The words of the workbook, where a person corrected them. */
+export const wordsBefore = (c: Circuit) => { const p = c.provenance.destinationText, raw = p?.cell && p.status === "verified" ? String(p.raw ?? "").replace(/\s+/g, " ").trim() : ""; return raw && raw !== c.destinationText ? raw : null; };
 /** Panels often have many such rows, seen in one round: the last reason is filled in for the next one. */
 let lastReason = "";
-/** Sits beside "No destination recorded". */
-export function AddLoad({ c }: { c: Circuit }) {
-  const can = useCan(), [open, setOpen] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), line = c.feederReference ?? "without a feeder number";
-  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => patch(`/circuits/${c._id}`, { revision: c.revision, destinationText: text.trim(), reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
-  if (c.destination || c.destinationText || !can("records:edit")) return null;
+/** Sits beside the load, or beside "No destination recorded". Registered equipment is changed in the circuit itself. */
+export function EditLoad({ c }: { c: Circuit }) {
+  const can = useCan(), [open, setOpen] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), line = c.feederReference ?? "without a feeder number", now = c.destinationText ?? "", first = wordsBefore(c);
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => patch(`/circuits/${c._id}`, { revision: c.revision, destinationText: text.trim() || null, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  if (c.destination || !loadIsOpen(c) || !can("records:edit")) return null;
+  /* Only a text that a person added can go away again. */
+  const removable = !!now && !c.provenance.destinationText?.cell, ready = !!reason.trim() && text.trim() !== now && (!!text.trim() || removable);
+  const start = () => { setText(now); setReason(lastReason); setOpen(true); };
   return <>
-    <Button size="sm" aria-label={`Add load to ${line}`} onClick={() => { setText(""); setReason(lastReason); setOpen(true); }}><Plus aria-hidden />Add load</Button>
+    {now ? <button type="button" aria-label={`Edit load of ${line}`} title="Edit load" onClick={start} className="grid size-9 shrink-0 place-items-center rounded-md text-muted hover:bg-raised hover:text-text"><Pencil aria-hidden className="size-4" /></button>
+      : <Button size="sm" aria-label={`Add load to ${line}`} onClick={start}><Plus aria-hidden />Add load</Button>}
     <Dialog open={open} onClose={close} title={`What does ${c.source?.equipmentId ?? "this panel"} ${line} feed?`}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (text.trim() && reason.trim()) save.mutate(undefined); }}>
-        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput autoFocus required value={text} onChange={setText} /></Field>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(undefined); }}>
+        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput autoFocus required={!removable} value={text} onChange={setText} /></Field>
+        {(first ?? (now && !removable)) && <p className="text-sm text-muted">The workbook says “{first ?? now}”. That stays on record.</p>}
+        {removable && <p className="text-sm text-muted">Leave the load empty to remove it.</p>}
         <Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. label in the panel, seen on site" /></Field>
         <ErrorNote error={save.error} />
-        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !text.trim() || !reason.trim()}>Save load</Button></div>
+        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save load</Button></div>
       </form>
     </Dialog>
   </>;
@@ -98,7 +106,7 @@ export function TestSummary({ test }: { test: Test | null }) {
 
 const ends = (c: Circuit) => {
   const panel = c.source ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.source.equipmentId, "electrical")}>{c.source.equipmentId}</Link> : <span>Unknown</span>;
-  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <><span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span><AddLoad c={c} /></>;
+  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <><span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span><EditLoad c={c} /></>;
   return c.assumedSupply || c.incomerRow ? { from: other, to: panel } : { from: panel, to: other };
 };
 const SupplyBadges = ({ c }: { c: Circuit }) => <>

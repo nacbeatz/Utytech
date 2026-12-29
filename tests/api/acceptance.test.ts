@@ -369,7 +369,13 @@ describe("technical corrections", () => {
     // The exact identifier of registered equipment links, and the link goes with the text.
     expect(await put("ut-dpg.3")).toMatchObject({ destination: { equipmentId: "UT-DPG.3" } }); expect(await put("Lighting")).toMatchObject({ destination: null, destinationText: "Lighting" });
     expect(await put(null)).toMatchObject({ destinationText: null, kind: "none", flags: expect.arrayContaining(["no_destination_recorded"]) });
-    // A later workbook that names the load wins, and its words cannot be rewritten.
-    await put("Lighting"); await load({ ...row, F: 33, C: "Oven" }); expect(await get()).toMatchObject({ destinationText: "Oven", kind: "load" }); expect((await put("Lighting", 409)).error.code).toBe("destination_documented");
+    // A later workbook that names the load wins, and those words can be corrected. They stay on record, and the same words in a later file do not undo the correction.
+    await put("Lighting"); await load({ ...row, F: 33, C: "Oven" }); expect(await get()).toMatchObject({ destinationText: "Oven", kind: "load" }); 
+    await put(null, 400); for (const who of ["viewer", "engineer"] as const) await put("Oven 2", 403, ctx.as(who));
+    expect(await put("Oven 2")).toMatchObject({ destinationText: "Oven 2", provenance: { destinationText: { raw: "Oven", cell: "C40", status: "verified" } } }); expect((await v.get("/search?q=oven 2")).body.circuits.map((c: any) => c._id)).toContain(id);
+    await load({ ...row, F: 34, C: "Oven" }); expect(await get()).toMatchObject({ destinationText: "Oven 2", kind: "load", cable: { lengthM: 34 }, provenance: { destinationText: { raw: "Oven" } } });
+    expect(await put("Spare")).toMatchObject({ kind: "spare" }); expect(await put("Oven 3")).toMatchObject({ kind: "load", provenance: { destinationText: { raw: "Oven" } } });
+    await load({ ...row, F: 34, C: "Dryer" }); expect((await get()).destinationText).toBe("Dryer");
+    const coupling = (await v.get("/circuits?q=Coupling")).body.items[0]; expect((await admin.patch(`/circuits/${coupling._id}`).send({ revision: coupling.revision, reason: "Mistake", destinationText: "Lighting" }).expect(409)).body.error.code).toBe("not_a_load");
   });
 });

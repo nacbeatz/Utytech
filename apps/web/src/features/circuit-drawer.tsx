@@ -5,7 +5,7 @@ import { api, patch, post, type CircuitFull, type EquipmentSummary, type Test } 
 import { cableText, date, flagText, testValue } from "@/services/format.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { buttonClass, Button, Drawer, EditButton, Empty, ErrorNote, Field, Input, Loading, More, openSection, Select, StatusBadge } from "@/components/ui.tsx";
-import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, LOAD_HINT, loadIsOpen, LoadInput, SourceTag, VerifyButton } from "@/components/records.tsx";
+import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, LOAD_HINT, loadIsOpen, LoadInput, SourceTag, VerifyButton, wordsBefore } from "@/components/records.tsx";
 
 export function TestHistory({ tests }: { tests: Test[] }) {
   if (!tests.length) return <Empty>No insulation test is recorded for this circuit.</Empty>;
@@ -89,7 +89,7 @@ export function CircuitDrawer({ id, onClose }: { id: string | null; onClose: () 
           {c.source && <Link className={buttonClass({ size: "sm" })} to={equipmentUrl(c.source.equipmentId)} onClick={onClose}>{c.documentedSupply ? "View supply" : "View source panel"}</Link>}
           {c.destination && <Link className={buttonClass({ size: "sm" })} to={equipmentUrl(c.destination.equipmentId)} onClick={onClose}>View destination</Link>}
         </div>
-        <dl><Fact label="Feeder number" value={c.feederReference && <span className="id">{c.feederReference}</span>} prov={c.provenance.feederReference} missing={can("records:edit") ? "Not recorded. Use Edit to add it." : "Not recorded"} />{c.destinationText && loadIsOpen(c) && <Fact label="Load or destination" value={c.destinationText} prov={c.provenance.destinationText} />}</dl>
+        <dl><Fact label="Feeder number" value={c.feederReference && <span className="id">{c.feederReference}</span>} prov={c.provenance.feederReference} missing={can("records:edit") ? "Not recorded. Use Edit to add it." : "Not recorded"} />{c.destinationText && loadIsOpen(c) && <Fact label="Load or destination" value={<>{c.destinationText}{wordsBefore(c) && <span className="block text-xs text-muted">Corrected. The workbook says “{wordsBefore(c)}”.</span>}</>} prov={c.provenance.destinationText} />}</dl>
         <section><h3 className="mb-2 font-semibold">Destination location</h3>
           {c.destination?.location ? <p className="text-sm">{c.destination.locationVerified ? "Verified: " : "Not verified. Documented as "}<span className="id">{c.destination.location.code ?? ""}</span> {c.destination.location.description}</p> : <p className="text-sm text-warn-text">Unknown. No location is documented for this destination.</p>}</section>
         <section><h3 className="mb-2 font-semibold">Cable</h3>

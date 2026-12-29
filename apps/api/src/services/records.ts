@@ -426,17 +426,18 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
     const set: any = {}, changes: any = {};
     if (b.destinationText !== undefined && b.destinationText !== before.destinationText) {
       const text = b.destinationText, entered = provOf(before, "destinationText");
-      // The words of the workbook stay as they are. Only a missing load, or one that a person entered, can be written here.
-      if (before.destinationText && (!entered || entered.cell)) throw new HttpError(409, "destination_documented", "The workbook already names what this circuit feeds");
-      const { kind } = classifyDescription(text);
+      // A row that names the panel's own supply or a bus coupling is not a load. Changing its words would change the direction of the network.
+      if (before.kind === "incomer" || before.kind === "coupling" || (before.kind === "load" && !before.destinationEquipmentId && SUPPLY_SOURCE.test(before.destinationText ?? ""))) throw new HttpError(409, "not_a_load", "This row names a supply or a coupling, not a load");
+      if (!text && entered?.cell) throw new HttpError(400, "invalid_input", "The workbook names this load. Correct the name instead of removing it");
+      const { kind, flags: said } = classifyDescription(text);
       if (text && (kind === "incomer" || kind === "coupling" || SUPPLY_SOURCE.test(text))) throw new HttpError(400, "invalid_input", "This names a supply of the panel, not a load");
       // The exact identifier of registered equipment links to it, as in the workbook. A link that came from the earlier text goes with that text.
       const named = async (x: string | null) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
       const linked = before.destinationEquipmentId, old = linked && await named(before.destinationText);
       if (b.destinationEquipmentId === undefined && (!linked || (old && old._id.equals(linked)))) { const now = await named(text); if (now || linked) b.destinationEquipmentId = now ? String(now._id) : null; }
       set.destinationText = text; set.kind = text && kind !== "spare" ? "load" : kind;
-      set.flags = [...before.flags.filter((x: string) => x !== "no_destination_recorded"), ...(text ? [] : ["no_destination_recorded"])];
-      set["provenance.destinationText"] = text ? manual(who, b.reason, null) : null;
+      set.flags = [...before.flags.filter((x: string) => x !== "no_destination_recorded" && x !== "marked_cancelled"), ...said];
+      set["provenance.destinationText"] = text ? manual(who, b.reason, entered) : null;
       changes.destinationText = { before: before.destinationText, after: text };
     }
     if (b.destinationEquipmentId !== undefined && String(before.destinationEquipmentId) !== String(b.destinationEquipmentId)) {
