@@ -106,6 +106,15 @@ describe("3D model layout", () => {
     expect(b.posts.map((p) => p.top)).toEqual([2.5, 9, 9]); expect(b.posts[1]!.z).toBeCloseTo(a1.z - a1.d / 2); expect(b.ends[0]).toBeCloseTo(a1.z - a1.d / 2); expect(b.ends[2]).toBeCloseTo(a1.z + a1.d / 2);
     expect(siteLayout({ ...map, rooms: [], items: [], buildings: [full] }).blocks[0]!.posts.map((p) => p.top)).toEqual([9, 9]);
   });
+  it("stands the furnace in the middle of A1 of F10, with the panels around it", () => {
+    const b = (code: string) => ({ code, name: code, zones: ["A1", "A2-1"], levels: [9, 0], zoneLevels: { A1: [0] } }), s = siteLayout({ ...map, rooms: [], items: [], buildings: [b("F10"), b("F20")] }), a1 = s.cells.find((c) => c.id === "F10|A1|0")!;
+    expect(s.cells.filter((c) => c.tower).map((c) => [c.id, c.tower])).toEqual([["F10|A1|0", { name: "Furnace", top: 9 }]]);
+    expect(["A1", "A2-1", "A2-2", "A3"].map((z) => zoneTitle("F10", z))).toEqual(["A1, Furnace", "A2-1, IS Machine", "A2-2, Cold End", "A3"]); expect(zoneTitle("F20", "A1")).toBe("A1");
+    const items = [...Array.from({ length: 13 }, () => null), "back", "back"].map((wall, i) => ({ roomId: null, wall: wall as any, position: wall ? i - 12 : null })), f = furnish({ ...a1, items }), t = f.tower!;
+    expect(t.w).toBeCloseTo(t.d); expect(t.z).toBeCloseTo(0); expect(Math.abs(t.x)).toBeLessThan(1); expect(f.boxes.filter(Boolean)).toHaveLength(15); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: a1.w, d: a1.d }); for (const x of f.boxes) expect(apart(x, t)).toBe(true);
+    const room: MapRoom = { _id: "m", name: "m", building: "F10", buildingName: "F", zone: "A1", levelM: 0, wall: "middle", revision: 0 }, both = furnish({ ...a1, items, rooms: [room] }); expect(apart(both.rooms[0]!, both.tower!)).toBe(true);
+    expect(furnish({ items, rooms: [] }).tower).toBeNull();
+  });
   it("draws a room in the middle as a square, clear of everything else", () => {
     const room = (wall: MapRoom["wall"], k = 1): MapRoom => ({ _id: `${wall}${k}`, name: `${wall}${k}`, building: "F10", buildingName: "F", zone: "A2-2", levelM: 5.5, wall, revision: 0 }), one = furnish({ items: Array.from({ length: 9 }, () => ({ roomId: "middle1", wall: null, position: null })), rooms: [room("middle")], w: 35, d: 23 }), r = one.rooms[0]!;
     expect(r.w).toBeCloseTo(r.d); expect(r.w).toBeGreaterThan(10); expect(r.x).toBeCloseTo(0); expect(r.z).toBeCloseTo(0); expect(one.corridor).toBeNull(); clear(one.boxes); inside(one.boxes, r);

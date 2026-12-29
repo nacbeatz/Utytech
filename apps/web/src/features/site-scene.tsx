@@ -49,6 +49,8 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   // No floor pressed means all floors. The floor chosen in the table is always drawn.
   const [pressed, setPressed] = useState<number[]>([]), floors = floorsOf(blocks, part ? shown : []), wanted = pressed.filter((l) => floors.includes(l)), layers = wanted.length && spot?.level && spot.level !== "none" ? [...new Set([...wanted, Number(spot.level)])] : wanted, layerKey = layers.join();
   const visible = useMemo(() => cells.filter((c) => shown.some((b) => b.code === c.building) && (!layers.length || layers.includes(c.level))), [cells, shown, layerKey]);
+  // A tower is seen on every level that it passes.
+  const towers = useMemo(() => cells.flatMap((c) => { const t = c.tower, r = t && shown.some((b) => b.code === c.building) && (!layers.length || layers.some((l) => l >= c.level && l <= t.top)) ? furnish(c).tower : null; return t && r ? [{ c, name: t.name, x: c.x + r.x, z: c.z + r.z, w: r.w, d: r.d, h: t.top - c.level }] : []; }), [cells, shown, layerKey]);
   const square = useMemo(() => spot?.zone && spot.level ? visible.find((c) => c.building === spot.building && key(c.zone) === spot.zone && key(c.level) === spot.level) : undefined, [visible, spot?.building, spot?.zone, spot?.level]);
   labels.current = useMemo((): Label[] => {
     // The numbers of the ground floor plan, on that floor. They cannot move, so zone names go round them. Names of rooms and panels come before them.
@@ -60,8 +62,9 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       ...f.rooms.map((r): Label => { const [x, z] = OUTWARD[r.room.wall]; return { id: `r${r.room._id}`, text: r.room.name, at: new THREE.Vector3(c.x + r.x + x * r.w / 2, c.level + ROOM_HEIGHT + 0.6, c.z + r.z + z * r.d / 2) }; }),
       ...f.boxes.map((b, n): Label => ({ id: `i${c.items[n]!._id}`, text: c.items[n]!.equipmentId, item: c.items[n]!.equipmentId, position: c.items[n]!.position, at: new THREE.Vector3(c.x + b.x, c.level + b.h * 1.25, c.z + b.z) })),
     ]; }) : []),
+    ...(focused || layers.length || square ? towers.filter((t) => !square || t.c === square).map((t): Label => ({ id: `t${t.c.id}`, text: t.name, at: new THREE.Vector3(t.x, t.c.level + t.h + 0.6, t.z) })) : []),
     ...(named ? numbers : []),
-  ]; }, [shown, focused, part, landmarks, roundabout, parking, visible, square, layerKey]);
+  ]; }, [shown, focused, part, landmarks, roundabout, parking, visible, towers, square, layerKey]);
 
   // One renderer per view. It draws only when something changed, so an open page costs no power.
   useEffect(() => {
@@ -154,6 +157,10 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       for (const w of WALLS) if (c.items.some((i) => i.wall === w && !i.roomId) && !c.rooms.some((r) => r.wall === w)) { const [x, z] = OUTWARD[w], strip = new THREE.Mesh(new THREE.BoxGeometry(x ? 0.15 : c.w - 0.4, 1.2, x ? c.d - 0.4 : 0.15), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.45, depthWrite: false })); strip.position.set(c.x + x * (c.w / 2 - 0.25), c.level + 0.6, c.z + z * (c.d / 2 - 0.25)); s.content.add(strip); }
     }
     cube.dispose();
+    for (const t of towers) {
+      const shape = new THREE.BoxGeometry(t.w, t.h, t.d), body = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: square ? 0.15 : 0.35, depthWrite: false })), edge = new THREE.LineSegments(new THREE.EdgesGeometry(shape), new THREE.LineBasicMaterial({ color: muted }));
+      for (const o of [body, edge]) { o.position.set(t.x, t.c.level + t.h / 2, t.z); s.content.add(o); }
+    }
     // Corner posts tie the floors of one building together.
     for (const b of layers.length ? [] : shown) {
       const x = [b.min[0] + 0.2, b.max[0] - 0.2], foot = Math.min(0, ...b.levels);
@@ -174,7 +181,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       for (const r of [...landmarks, ...links]) { const g = new THREE.PlaneGeometry(r.w, r.d), rim = new THREE.LineSegments(new THREE.EdgesGeometry(g).rotateX(-Math.PI / 2), new THREE.LineBasicMaterial({ color: warn, transparent: true, opacity: 0.7 })); rim.position.copy(flat(g, r.x, r.z, warn, 0.22, -0.2).position); s.content.add(rim); }
     }
     s.draw(); setReady(true);
-  }, [visible, square, shown, part, conveyor, landmarks, links, paved, roundabout, focused, spot?.building, spot?.zone, spot?.level, light]);
+  }, [visible, towers, square, shown, part, conveyor, landmarks, links, paved, roundabout, focused, spot?.building, spot?.zone, spot?.level, light]);
 
   const view = () => { const all = cells.filter((c) => shown.some((b) => b.code === c.building)), flat = part ? [] : [...landmarks, ...(roundabout ? [{ ...roundabout, d: 14 }] : [])]; return [...all.flatMap((c) => [-1, 1].flatMap((i) => [-1, 1].map((j) => new THREE.Vector3(c.x + i * c.w / 2, c.level + (focused ? 0 : 6), c.z + j * c.d / 2)))), ...flat.flatMap((l) => [-1, 1].map((j) => new THREE.Vector3(l.x, 0, l.z + j * l.d / 2)))]; };
   // With floors pressed, look down on the part of them that has equipment.
