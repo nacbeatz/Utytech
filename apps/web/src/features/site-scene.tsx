@@ -9,10 +9,10 @@ import { useTheme } from "@/hooks/index.ts";
 import { wallBearing, WALLS, type Wall } from "@utilitytech/shared/types";
 import { cn, Notice } from "@/components/ui.tsx";
 import { equipmentUrl, levelText } from "@/components/records.tsx";
-import { floorsOf, key, furnish, OUTWARD, shortName, siteLayout, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
+import { floorsOf, key, furnish, OUTWARD, places, shortName, siteLayout, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
 
-const ROOM_HEIGHT = 2.6;
-interface Label { id: string; text: string; at: THREE.Vector3; /** The whole name. A phone shows the short one, "text", instead. */ full?: string; building?: string; item?: string; position?: number | null; /** Marks a height, so it may not move. */ fixed?: boolean; /** Metres across. The name lies on this area, and shows only when there is room for it. */ span?: number }
+const ROOM_HEIGHT = 2.6, /** Far enough to see the whole site on a phone. */ FAR = 1200;
+interface Label { id: string; text: string; at: THREE.Vector3; /** The whole name. A phone shows the short one, "text", instead. */ full?: string; building?: string; item?: string; position?: number | null; /** A numbered place on the ground floor plan. */ place?: number; /** Marks a height, so it may not move. */ fixed?: boolean; /** Metres across. The name lies on this area, and shows only when there is room for it. */ span?: number }
 interface Stage { renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera; controls: OrbitControls; scene: THREE.Scene; content: THREE.Group; draw: () => void; fit: (points: THREE.Vector3[], from?: THREE.Vector3) => void }
 /** All buildings are seen as in the site picture, from the Batch house end. One building is seen from the road, so its zones read from left to right like the table. */
 const HOME = new THREE.Vector3(0.62, 0.72, 1).normalize(), SIDE = new THREE.Vector3(1, 0.6, 0.45).normalize(), ABOVE = new THREE.Vector3(0.35, 1.5, 0.75).normalize();
@@ -38,11 +38,11 @@ const number = (l: Label) => l.position ? <span className="mr-1 rounded-sm bg-ra
 
 export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: SiteMap; focus?: string; spot?: Spot; onPick: (s: Spot) => void; /** Given to people who may change records. */ onEdit?: (id: string) => void }) {
   const [editing, setEditing] = useState(false), change = useRef<((id: string) => void) | null>(null); change.current = editing && onEdit ? onEdit : null;
-  const host = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), labelEls = useRef(new Map<string, HTMLElement>()), labels = useRef<Label[]>([]), pick = useRef(onPick), light = useTheme((s) => s.light);
+  const host = useRef<HTMLDivElement>(null), /** Names stay clear of the menu buttons. */ menus = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), labelEls = useRef(new Map<string, HTMLElement>()), labels = useRef<Label[]>([]), pick = useRef(onPick), light = useTheme((s) => s.light);
   const [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const { compass, heading, name, full } = useDirections(), dial = useRef<SVGGElement>(null), bearing = useRef(0), names = useRef(full); names.current = full; bearing.current = compass ? wallBearing("front", heading!) : 0;
   pick.current = onPick;
-  const { cells, blocks, conveyor, landmarks, links, paved, roundabout } = useMemo(() => siteLayout(map), [map]), focused = blocks.find((b) => b.code === focus);
+  const { cells, blocks, conveyor, landmarks, links, paved, roundabout, parking } = useMemo(() => siteLayout(map, focus), [map, focus]), focused = blocks.find((b) => b.code === focus);
   // No building pressed means the whole site. On the Locations page the page itself chooses the building.
   const [picked, setPicked] = useState<string[]>([]), [moving, setMoving] = useState(false), pickKey = picked.join(), part = !!focused || picked.length > 0;
   const shown = useMemo(() => focused ? [focused] : picked.length ? blocks.filter((b) => picked.includes(b.code)) : blocks, [blocks, focused, pickKey]);
@@ -52,23 +52,25 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   const square = useMemo(() => spot?.zone && spot.level ? visible.find((c) => c.building === spot.building && key(c.zone) === spot.zone && key(c.level) === spot.level) : undefined, [visible, spot?.building, spot?.zone, spot?.level]);
   labels.current = useMemo((): Label[] => [
     ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: z.name, at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.max[2] + 4) }))]
-      : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, layers[0]!, b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : [])] : [])]),
+      : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, layers[0]!, b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : []), ...(parking ? [{ id: "parking", text: "P", full: "Truck parking", fixed: true, span: 24, at: new THREE.Vector3(parking.x, 0, parking.z) }] : [])] : [])]),
     ...(layers.length || square ? (square ? [square] : visible).flatMap((c) => { const f = furnish(c); return [
       ...(f.corridor ? [{ id: `k${c.id}`, text: "Corridor", at: new THREE.Vector3(c.x + f.corridor.x + f.corridor.w / 2, c.level + 0.1, c.z + f.corridor.z) } satisfies Label] : []),
       ...f.rooms.map((r): Label => { const [x, z] = OUTWARD[r.room.wall]; return { id: `r${r.room._id}`, text: r.room.name, at: new THREE.Vector3(c.x + r.x + x * r.w / 2, c.level + ROOM_HEIGHT + 0.6, c.z + r.z + z * r.d / 2) }; }),
       ...f.boxes.map((b, n): Label => ({ id: `i${c.items[n]!._id}`, text: c.items[n]!.equipmentId, item: c.items[n]!.equipmentId, position: c.items[n]!.position, at: new THREE.Vector3(c.x + b.x, c.level + b.h * 1.25, c.z + b.z) })),
     ]; }) : []),
-  ], [shown, focused, part, landmarks, roundabout, visible, square, layerKey]);
+    // The numbers of the ground floor plan, on that floor.
+    ...((square ? square.level === 0 : layers.length ? layers.includes(0) : !!focused) ? places.filter((p) => shown.some((b) => b.code === p.building)).map((p): Label => ({ id: `p${p.n}`, text: String(p.n), place: p.n, fixed: true, at: new THREE.Vector3(p.x, 0.2, p.z) })) : []),
+  ], [shown, focused, part, landmarks, roundabout, parking, visible, square, layerKey]);
 
   // One renderer per view. It draws only when something changed, so an open page costs no power.
   useEffect(() => {
     const el = host.current!; let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { setFailed(true); return; }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); el.prepend(renderer.domElement);
-    const canvas = renderer.domElement, camera = new THREE.PerspectiveCamera(32, 1, 1, 1000), scene = new THREE.Scene(), content = new THREE.Group(), controls = new OrbitControls(camera, canvas);
+    const canvas = renderer.domElement, camera = new THREE.PerspectiveCamera(32, 1, 1, 3000), scene = new THREE.Scene(), content = new THREE.Group(), controls = new OrbitControls(camera, canvas);
     canvas.setAttribute("aria-hidden", "true"); scene.add(content, new THREE.HemisphereLight(0xffffff, 0x8899bb, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(30, 60, 40); scene.add(sun);
     // The wheel and an upward swipe keep scrolling the page. Sideways drags turn the model, pinching zooms (a trackpad pinch arrives as Ctrl + wheel).
-    controls.minDistance = 12; controls.maxDistance = 400; controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.minPolarAngle = 0.1; canvas.style.touchAction = "pan-y"; canvas.style.display = "block";
+    controls.minDistance = 12; controls.maxDistance = FAR; controls.maxPolarAngle = Math.PI / 2 - 0.04; controls.minPolarAngle = 0.1; canvas.style.touchAction = "pan-y"; canvas.style.display = "block";
     const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); }; el.addEventListener("wheel", wheel, true);
     let frame = 0, last: THREE.Vector3[] | null = null, move = 0;
     const paint = () => {
@@ -76,7 +78,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       // The dial turns with the model. Its top is north, or the front wall.
       const fx = controls.target.x - camera.position.x, fz = controls.target.z - camera.position.z, angle = THREE.MathUtils.radToDeg(Math.atan2(-fz, fx)) - bearing.current;
       if (dial.current) { dial.current.setAttribute("transform", `rotate(${angle})`); for (const t of dial.current.querySelectorAll("text")) t.setAttribute("transform", `rotate(${-angle} ${t.getAttribute("x")} ${t.getAttribute("y")})`); }
-      const w = el.clientWidth, h = el.clientHeight, taken: [number, number, number, number][] = [[0, h - 76, 76, h]], v = new THREE.Vector3();
+      const w = el.clientWidth, h = el.clientHeight, taken: [number, number, number, number][] = [[0, h - 76, 76, h], [w - (menus.current?.offsetWidth ?? 0) - 12, 0, w, 56]], v = new THREE.Vector3();
       for (const l of labels.current) {
         const tag = labelEls.current.get(l.id); if (!tag) continue;
         v.copy(l.at).project(camera); const tw = tag.offsetWidth, th = tag.offsetHeight, room = !l.span || l.span * h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.distanceTo(l.at)) > tw * 0.7, inside = room && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.2;
@@ -188,7 +190,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   // Dragging turns the model, or moves it. While moving, a finger on the picture no longer scrolls the page.
   useEffect(() => { const s = stage.current; if (!s) return; s.controls.mouseButtons.LEFT = moving ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; s.controls.touches.ONE = moving ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; s.renderer.domElement.style.touchAction = moving ? "none" : "pan-y"; }, [moving]);
   const shift = (right: number, up: number) => { const s = stage.current; if (!s) return; const d = s.camera.position.distanceTo(s.controls.target) * 0.1, v = new THREE.Vector3(-right * d, -up * d, 0).applyQuaternion(s.camera.quaternion); s.camera.position.add(v); s.controls.target.add(v); s.controls.update(); s.draw(); };
-  const zoom = (f: number) => { const s = stage.current; if (!s) return; const d = s.camera.position.clone().sub(s.controls.target); s.camera.position.copy(s.controls.target).addScaledVector(d, THREE.MathUtils.clamp(d.length() * f, 12, 400) / d.length()); s.controls.update(); s.draw(); };
+  const zoom = (f: number) => { const s = stage.current; if (!s) return; const d = s.camera.position.clone().sub(s.controls.target); s.camera.position.copy(s.controls.target).addScaledVector(d, THREE.MathUtils.clamp(d.length() * f, 12, FAR) / d.length()); s.controls.update(); s.draw(); };
   const turn = (a: number) => { const s = stage.current; if (!s) return; s.camera.position.sub(s.controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), a).add(s.controls.target); s.controls.update(); s.draw(); };
 
   if (failed) return <Notice>This browser cannot show the 3D model. The Locations page has the same information as a table.</Notice>;
@@ -201,12 +203,13 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
           ? <button key={l.id} type="button" ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} aria-label={`3D model: ${l.full ?? l.text}`} title={l.full} onClick={() => onPick({ building: l.building! })} className="absolute left-0 top-0 min-h-6 whitespace-nowrap rounded border bg-card/90 px-1.5 text-xs font-semibold hover:border-accent hover:text-accent"><Name short={l.text} full={l.full} /></button>
           : l.item && editing && onEdit ? <button key={l.id} type="button" ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} aria-label={`Edit ${l.text}`} onClick={() => onEdit(l.id.slice(1))} className="absolute left-0 top-0 whitespace-nowrap rounded border border-dashed border-accent bg-card/90 px-1 font-mono text-[11px] leading-5 text-accent hover:bg-raised">{number(l)}{l.text}</button>
           : l.item ? <Link key={l.id} to={equipmentUrl(l.item)} ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} className="absolute left-0 top-0 whitespace-nowrap rounded bg-card/85 px-1 font-mono text-[11px] leading-5 text-text hover:text-accent hover:underline">{number(l)}{l.text}</Link>
+          : l.place ? <span key={l.id} aria-hidden title={places[l.place - 1]!.name} ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} className="pointer-events-none absolute left-0 top-0 grid size-5 place-items-center rounded-full border border-ok bg-card text-[11px] font-semibold text-ok">{l.place}</span>
           : <span key={l.id} aria-hidden ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} className="pointer-events-none absolute left-0 top-0 whitespace-nowrap font-mono text-xs text-muted"><Name short={l.text} full={l.full} /></span>)}
         <svg aria-hidden viewBox="-32 -32 64 64" className="pointer-events-none absolute bottom-2 left-2 size-16"><circle r="30" className="fill-card/80 stroke-line" /><g ref={dial}><path d="M0 -14 L4 0 L0 -3 L-4 0 Z" className="fill-accent" />
           {(compass ? ["N", "E", "S", "W"] : ["F", "L", "B", "R"]).map((l, i) => { const x = [0, 21, 0, -21][i], y = [-21, 0, 21, 0][i]; return <text key={l} x={x} y={y} textAnchor="middle" dominantBaseline="central" className={cn("text-[11px] font-semibold", i ? "fill-muted" : "fill-accent")}>{l}</text>; })}</g></svg>
         {tip && <div className="pointer-events-none absolute z-10 max-w-56 rounded border bg-card px-2 py-1 text-xs shadow-lg" style={{ left: Math.max(4, Math.min(tip.x + 12, (host.current?.clientWidth ?? 0) - 228)), top: tip.y > 60 ? tip.y - 44 : tip.y + 16 }}>{tip.text}</div>}
       </div>
-      <div className="absolute right-2 top-2 z-20 flex gap-1">
+      <div ref={menus} className="absolute right-2 top-2 z-20 flex gap-1">
         {!focused && <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
         <Choose label="Levels" all="All levels" many="levels" options={floors.map((l) => ({ value: l, text: `${levelText(l)} m` }))} chosen={wanted} onChange={setPressed} />
       </div></div>

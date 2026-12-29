@@ -180,7 +180,7 @@ for (const width of [320, 1280]) test(`a registered transformer leads to its pan
 for (const width of [320, 1280]) test(`the 3D model leads from the dashboard to a floor at ${width} px`, async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/");
-  const model = page.getByTestId("site-model"), canvas = model.locator("canvas"); await expect(model).toHaveAttribute("data-ready", "true"); await expect(page.getByText(/^Schematic\. Only the level heights are to scale/)).toBeVisible(); await noOverflow(page);
+  const model = page.getByTestId("site-model"), canvas = model.locator("canvas"); await expect(model).toHaveAttribute("data-ready", "true"); await expect(page.getByText(/^Schematic\. The buildings and roads follow the site plan of 12\/03\/2025/)).toBeVisible(); await noOverflow(page);
   for (const b of await model.locator("button").all()) await expect(b).toBeVisible();
   await model.getByRole("button", { name: "3D model: Utility building" }).click(); await expect(page).toHaveURL(/locations\?building=UTB/); await expect(model).toHaveAttribute("data-ready", "true"); await expect(canvas).toHaveCount(1);
   await page.waitForTimeout(700); const before = await canvas.screenshot(); await page.getByRole("button", { name: "Turn left" }).click(); await page.waitForTimeout(200); expect((await canvas.screenshot()).equals(before)).toBe(false); await page.getByRole("button", { name: "Whole view" }).click(); await page.waitForTimeout(700);
@@ -242,6 +242,12 @@ for (const width of [320, 1280]) test(`the 3D model zooms to the chosen square a
   await page.getByRole("button", { name: /^Y1, level \+5\.5 m/ }).click(); await expect(names).toHaveText(["TR-DP1.1", "UT-MDP"]); await middle("UT-MDP"); await page.getByRole("button", { name: "Zoom in" }).click(); await page.getByRole("button", { name: "Zoom in" }).click(); await middle("UT-MDP");
   await page.getByRole("button", { name: /^Y3, level 0\.0 m/ }).click(); await expect(names).toHaveText(["UT-DPG.3"]); await middle("UT-DPG.3"); await expect(names).toBeVisible(); await page.getByRole("group", { name: "See from" }).getByRole("button", { name: "Front" }).click(); await middle("UT-DPG.3"); await expect(names).toBeVisible();
   await page.getByRole("button", { name: "Whole view" }).click(); await page.waitForTimeout(700); await expect(model.getByText("Y1", { exact: true })).toBeVisible(); await noOverflow(page);
+});
+
+for (const width of [320, 1280]) test(`the numbers of the ground floor plan are explained at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 }); await signIn(page, "viewer"); await page.goto("/locations?building=F10"); const model = page.getByTestId("site-model"), list = page.getByText("Numbers on the ground floor plan (14)"); await expect(model).toHaveAttribute("data-ready", "true");
+  await expect(model.locator("[title='Entrance employees']")).toBeVisible(); await list.click(); await expect(page.getByRole("listitem").filter({ hasText: "Canteen" }).first()).toBeVisible(); await noOverflow(page);
+  await page.goto("/locations?building=UTB"); await expect(page.getByText("Numbers on the ground floor plan (2)")).toBeVisible(); await page.goto("/"); await expect(model).toHaveAttribute("data-ready", "true"); await expect(page.getByText(/^Numbers on the ground/)).toHaveCount(0);
 });
 
 test("ratings from the function text fill empty fields", async ({ page }) => {

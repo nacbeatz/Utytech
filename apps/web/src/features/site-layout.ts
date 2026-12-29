@@ -11,41 +11,49 @@ export const key = (v: string | number | null) => v === null ? "none" : String(v
 export interface Cell { id: string; building: string; name: string; zone: string | null; level: number; x: number; z: number; w: number; d: number; items: MapItem[]; rooms: MapRoom[] }
 export interface Block { code: string; name: string; /** The main hall, without a part that lies beside it. */ min: [number, number, number]; max: [number, number, number]; zones: { name: string; z: number; label: [number, number] }[]; levels: number[] }
 export interface Landmark extends Rect { name: string; short: string }
-export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; landmarks: Landmark[]; links: Rect[]; paved: Rect[]; roundabout: { x: number; z: number } | null; conveyor: { from: [number, number, number]; to: [number, number, number] } | null }
+export interface Site { cells: Cell[]; blocks: Block[]; undrawn: number; unplaced: string[]; landmarks: Landmark[]; links: Rect[]; paved: Rect[]; roundabout: { x: number; z: number } | null; /** The truck parking behind the Guard house. */ parking: Rect | null; conveyor: { from: [number, number, number]; to: [number, number, number] } | null }
 
 /**
- * The site plan that the site owner photographed and shared (28/12/2026), straightened. Corners are [left, top, right, bottom] as measured on it: left is the F20 side, right the round-about, top the A3/A4 end, bottom the Batch house.
- * The photo shows no scale. Shapes and proportions follow the plan; metres are an estimate, chosen so that Utility is as wide as before.
- * The owner added (29/12/2026): the Y zones lie between the crosses in the corridor of Utility, the Distribution building is the two houses in the front corner, and the Guard house stands behind the A3/A4 end with the truck parking behind it. That part is off the plan, so its distances are estimates. The far side of F20 is under tape and taken as wide as F10.
+ * "Site Mobilisation Plan" (12/03/2025), a drawing to scale. Corners are [left, top, right, bottom] on the sheet, in units of 1/1415 of its width: left is the road and round-about, top the Batch house, bottom the warehouse.
+ * One unit is 0.452 m: five areas printed on the plan (180, 300, 375, 486 and 800 m²) agree within 1%. So F10 is about 65 x 216 m and Utility 26 x 155 m.
+ * The picture draws the ground at 55% of that, so that the levels stay easy to tell apart. Heights are therefore 1.8 times too large next to lengths.
+ * Not named on the plan, placed from the site owner's words (29/12/2026): the Guard house (the gatehouse at the truck entrance behind the warehouse) and the Distribution building (two small houses in the corner at the Batch house). The Y zones meet in the middle of the crosses in the corridor.
  */
 type Corners = [number, number, number, number];
-const METRE = 0.11, ORIGIN = [530, 1135] as const;
-const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corners> => ({ A1: [x0, 700, x1, 1135], A2: [x0, 265, x1, 700], A3: [x0, 65, x1, 265], A4: [a4[0], 65, a4[1], 265] });
+export const REAL = 0.452;
+const DRAWN = 14 / 56.6, ORIGIN = [504.8, 443.9] as const;
+const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corners> => ({ A1: [x0, 443.9, x1, 649.6], A2: [x0, 649.6, x1, 838.9], A3: [x0, 838.9, x1, 921.5], A4: [a4[0], 838.9, a4[1], 921.5] });
 const PLAN: Record<string, Record<string, Corners>> = {
   // A4 is one area on the plan, between the two A3 areas. Each furnace building keeps its own records, so each gets the half on its side.
-  F20: hall(154, 478, [478, 594]), F10: hall(710, 1034, [594, 710]),
-  UTB: { Y1: [530, 897, 657, 1135], Y2: [530, 727, 657, 897], Y3: [530, 587, 657, 727], Y4: [530, 340, 657, 587] },
-  BAH: { none: [550, 1475, 627, 1740] }, DSB: { none: [1175, 1400, 1335, 1505] }, GUH: { none: [940, -70, 1034, -10] },
+  F20: hall(527.6, 670.5, [476.4, 527.6]), F10: hall(282.3, 425.2, [425.2, 476.4]),
+  UTB: { Y1: [448.2, 460.7, 504.8, 549.5], Y2: [448.2, 549.5, 504.8, 627], Y3: [448.2, 627, 504.8, 691], Y4: [448.2, 691, 504.8, 803.2] },
+  BAH: { none: [460.9, 187.9, 491.9, 299.2] }, DSB: { none: [178, 141.5, 190, 233.5] }, GUH: { none: [281.4, 1488.8, 310.1, 1585.4] },
 };
 /** On the plan, but without equipment in the documents. */
-const LANDMARKS: [string, string, Corners][] = [["FS2", "Filtration systems 2", [180, 1135, 340, 1395]], ["FS1", "Filtration systems 1", [852, 1135, 1040, 1390]], ["CT2", "Cullet tower 2", [410, 1135, 460, 1315]], ["CT1", "Cullet tower 1", [730, 1135, 778, 1310]], ["CS2", "Cullet storage area 2", [154, 1500, 305, 1755]], ["CS1", "Cullet storage area 1", [875, 1485, 1030, 1795]], ["UG", "Underground gallery", [460, 1325, 527, 1505]], ["UG", "Underground gallery", [660, 1320, 724, 1500]]];
-/** The passages between the halls, the one to the Batch house and the wide end of the Batch house. */
-const LINKS: Corners[] = [[478, 435, 530, 465], [657, 435, 710, 465], [478, 683, 530, 718], [657, 683, 710, 718], [478, 880, 530, 910], [657, 880, 710, 910], [578, 1135, 607, 1475], [457, 1740, 720, 1795]];
-/** The road along F10, the way in from the round-about, the paved field beside the gate, and the truck parking. */
-const PAVED: Corners[] = [[1042, -210, 1088, 1800], [1088, 125, 1330, 185], [1095, 262, 1330, 570], [940, -210, 1034, -90]];
-const ROUNDABOUT = [1365, 155] as const;
-const px = (x: number) => (x - ORIGIN[0]) * METRE, pz = (y: number) => (y - ORIGIN[1]) * METRE;
-const rect = ([x0, y0, x1, y1]: Corners): Rect => ({ x: px((x0 + x1) / 2), z: pz((y0 + y1) / 2), w: (x1 - x0) * METRE, d: (y1 - y0) * METRE });
+const LANDMARKS: [string, string, Corners][] = [["WH", "Automated warehouse", [315, 922.3, 648, 1167.5]], ["FS2", "Filtration systems 2", [587.3, 332.6, 669.3, 443.3]], ["FS1", "Filtration systems 1", [281, 332.4, 362.9, 443.1]], ["CT2", "Cullet tower 2", [529.6, 366.9, 564.1, 443.9]], ["CT1", "Cullet tower 1", [388.7, 366.9, 423.2, 443.9]], ["CS2", "Cullet storage area 2", [597.4, 177.8, 664.1, 291.9]], ["CS1", "Cullet storage area 1", [287.9, 155.6, 355.2, 291.7]], ["UG", "Underground gallery", [543, 292, 551, 366.9]], ["UG", "Underground gallery", [402, 292, 410, 366.9]]];
+/** The passages between the halls, the one to the Batch house, the wide end of the Batch house, and the rest of the underground galleries. */
+const LINKS: Corners[] = [[425.2, 444.1, 527.6, 460.7], ...[[539.9, 552.2], [635.2, 647.7], [746.7, 759]].flatMap(([a, b]): Corners[] => [[425.2, a!, 448.2, b!], [504.8, a!, 527.6, b!]]), [461.3, 299.2, 491.5, 356.2], [469.3, 356.2, 483.5, 444.1], [420.6, 164.7, 532.2, 187.9], [355.2, 292, 402, 300], [551, 292, 597.4, 300]];
+/** The street, the way in, the paved field beside the gate, the ring road, and the truck entrance with its parking. */
+const PAVED: Corners[] = [[256, 135, 277, 1000], [92, 90, 140, 1800], [140, 862, 256, 896], [152, 697, 256, 835], [272, 1000, 293, 1371], [674, 135, 695, 1371], [272, 1371, 695, 1394], [285, 113, 690, 135], [140, 1515, 281, 1558], [207, 1590, 312, 1764]];
+const PARKING = PAVED.length - 1, ROUNDABOUT = [115, 880] as const;
+const px = (x: number) => (ORIGIN[0] - x) * DRAWN, pz = (y: number) => (ORIGIN[1] - y) * DRAWN;
+const rect = ([x0, y0, x1, y1]: Corners): Rect => ({ x: px((x0 + x1) / 2), z: pz((y0 + y1) / 2), w: (x1 - x0) * DRAWN, d: (y1 - y0) * DRAWN });
+
+/** The numbered places on "Grondplan gelijkvloers" (06/11/2026), with their place on that sheet. It covers Utility, and A1 and A2 of F10. */
+const PLACES: [string, string, number, number][] = [["F10", "Entrance employees", 1124, 1084], ["F10", "Locker room 1: ladies", 1284, 942], ["F10", "Locker room 2: men", 1284, 819], ["F10", "Locker room 3: men", 1284, 664], ["F10", "Locker room 4: men", 1284, 541], ["F10", "Entrance offices, visitors and canteen", 1500, 1084], ["F10", "Time clock Offices & Utilities", 1525, 967], ["F10", "Entrance time clock 1 Quality-Cold End (2nd floor)", 1566, 880], ["F10", "Entrance time clock 2 Quality-Cold End (2nd floor)", 1566, 599], ["F10", "Entrance time clock 1 B&F & Production (2nd floor)", 407, 1051], ["UTB", "Entrance time clock 1 Utility Building (2nd floor)", 633, 247], ["UTB", "Entrance time clock 2 Utility Building (2nd floor)", 1307, 255], ["F10", "Smoking area: the only place where smoking is allowed", 1124, 362], ["F10", "Education room", 1658, 780], ["F10", "Canteen", 1682, 930], ["F10", "Entrance First Aid / Company Doctor", 1883, 1075]];
+export interface Place { n: number; building: string; name: string; x: number; z: number }
+export const places: Place[] = PLACES.map(([building, name, x, y], i) => ({ n: i + 1, building, name, x: px(building === "UTB" ? 448.2 + (298 - y) / 4.735 : 282.3 + (1078 - y) / 4.69), z: pz(443.9 + (x - 115) / 4.69) }));
 /** The size of a square that has no place on the plan. */
 export const ZONE = { width: 14, depth: 13 };
 const GAP = 4;
-export function siteLayout(map: SiteMap): Site {
+/** alone: the only building that is drawn. Its square for "no zone given" can then stand right behind it. */
+export function siteLayout(map: SiteMap, alone?: string): Site {
   const cells: Cell[] = [], blocks: Block[] = [], unplaced: string[] = [], drawn = map.buildings.filter((b) => b.levels.length), onPlan = drawn.some((b) => PLAN[b.code ?? ""]);
   for (const b of drawn) {
     const own = map.items.filter((i) => i.building === b.code), code = key(b.code), plan = PLAN[code], aside: Rect[] = [];
     const zones: (string | null)[] = [...b.zones, ...(!b.zones.length || own.some((i) => i.zone === null && i.levelM !== null) ? [null] : [])];
-    // Buildings that are not on the plan wait beyond the street. What has no known zone stands apart behind the A3/A4 end, because it is not a place in the building.
-    const base = plan ? rect(Object.values(plan)[0]!) : { x: px(1480) + ZONE.width / 2, z: -unplaced.length * 40, w: ZONE.width, d: ZONE.depth }, end = plan ? pz(65) - GAP : base.z + ZONE.depth / 2;
+    // Buildings that are not on the plan wait beyond the street. What has no known zone stands apart behind the warehouse, because it is not a place in the building.
+    const base = plan ? rect(Object.values(plan)[0]!) : { x: px(60) + ZONE.width / 2, z: -unplaced.length * 40, w: ZONE.width, d: ZONE.depth }, end = plan ? (alone === code ? Math.min(...Object.values(plan).map((c) => pz(c[3]))) : pz(1167.5)) - GAP : base.z + ZONE.depth / 2;
     if (!plan) unplaced.push(b.name);
     const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
     for (const { zone, r } of places) for (const level of b.levels) cells.push({ id: `${code}|${key(zone)}|${level}`, building: code, name: b.name, zone, level, ...r, items: own.filter((e) => e.zone === zone && e.levelM === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level) });
@@ -56,7 +64,7 @@ export function siteLayout(map: SiteMap): Site {
   const bah = blocks.find((b) => b.code === "BAH"), utb = blocks.find((b) => b.code === "UTB");
   return {
     cells, blocks, unplaced, undrawn: map.items.filter((i) => i.levelM === null).length,
-    landmarks: onPlan ? LANDMARKS.map(([short, name, c]) => ({ short, name, ...rect(c) })) : [], links: onPlan ? LINKS.map(rect) : [], paved: onPlan ? PAVED.map(rect) : [], roundabout: onPlan ? { x: px(ROUNDABOUT[0]), z: pz(ROUNDABOUT[1]) } : null,
+    landmarks: onPlan ? LANDMARKS.map(([short, name, c]) => ({ short, name, ...rect(c) })) : [], links: onPlan ? LINKS.map(rect) : [], paved: onPlan ? PAVED.map(rect) : [], roundabout: onPlan ? { x: px(ROUNDABOUT[0]), z: pz(ROUNDABOUT[1]) } : null, parking: onPlan ? rect(PAVED[PARKING]!) : null,
     conveyor: bah && utb ? { from: [(bah.min[0] + bah.max[0]) / 2, 1, bah.min[2]], to: [(utb.min[0] + utb.max[0]) / 2, utb.max[1] - 2.5, utb.max[2]] } : null,
   };
 }
