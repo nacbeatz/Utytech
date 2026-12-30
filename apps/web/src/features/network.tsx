@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import type { Circuit, EquipmentSummary, Page } from "@/services/api.ts";
 import { useGet } from "@/hooks/index.ts";
 import { Button, Card, CardTitle, cn, Empty, ErrorNote, Field, Input, Loading, Notice, PageTitle, Pager, Select } from "@/components/ui.tsx";
-import { CircuitLine, equipmentUrl } from "@/components/records.tsx";
+import { AddCircuit, CircuitLine, equipmentUrl } from "@/components/records.tsx";
 import { num } from "@/services/format.ts";
 import { CircuitDrawer } from "./circuit-drawer.tsx";
 
@@ -122,7 +122,7 @@ export function OutgoingCircuits({ id, onCircuit }: { id: string; onCircuit: (id
   const [page, setPage] = useState(1), [q, setQ] = useState(""), url = (p: number, text: string) => `/equipment/${encodeURIComponent(id)}/circuits?limit=25&page=${p}&q=${encodeURIComponent(text)}`;
   const all = useGet<Page<Circuit>>(url(1, "")), { data, error } = useGet<Page<Circuit>>(url(page, q)), total = all.data?.total;
   return (
-    <Card data-testid="outgoing"><CardTitle>Outgoing circuits{total === undefined ? "" : ` (${num(total)})`}</CardTitle>
+    <Card data-testid="outgoing"><CardTitle action={<AddCircuit panel={id} />}>Outgoing circuits{total === undefined ? "" : ` (${num(total)})`}</CardTitle>
       {!!total && <Input type="search" aria-label="Filter outgoing circuits" placeholder="Filter by feeder or destination" value={q} onChange={(ev) => { setQ(ev.target.value); setPage(1); }} />}
       <ErrorNote error={error} />{data ? (data.items.length ? <><ul className="divide-y">{data.items.map((c) => <CircuitLine key={c._id} c={c} end="to" onOpen={onCircuit} />)}</ul><Pager {...data} onPage={setPage} /></> : <div className="mt-3"><Empty>{q ? "No circuit matches this filter." : "No outgoing circuits are recorded."}</Empty></div>) : !error && <Loading />}</Card>
   );

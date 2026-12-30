@@ -72,7 +72,7 @@ export async function validateImport(store: FileStore, id: string, input: { work
   if (isCircuit) {
     // A number an administrator added to a row without one: when the workbook catches up, it is the same circuit.
     const added = new Map<string, string>();
-    for (const c of await Circuit.find({}).select("recordKey revision feederReference").lean()) {
+    for (const c of await Circuit.find({}).select("recordKey revision feederReference sourceRecordIds").lean()) {
       targets.set(c.recordKey, c);
       const [panel, blank] = c.recordKey.split("|"); if (blank === "" && c.feederReference) added.set(`${panel}|${idKey(String(c.feederReference))}#1`, c.recordKey);
     }
@@ -105,7 +105,7 @@ export async function validateImport(store: FileStore, id: string, input: { work
   let missingFromFile = 0;
   if (isCircuit) {
     const panels = new Set(rows.map((r) => idKey(r.facts.panel ?? ""))), keys = new Set(rows.map((r) => r.recordKey));
-    missingFromFile = [...targets.keys()].filter((k) => !keys.has(k) && panels.has(String(k).slice(8).split("|")[0]!)).length;
+    missingFromFile = [...targets].filter(([, c]) => c.sourceRecordIds?.length).map(([k]) => k).filter((k) => !keys.has(k) && panels.has(String(k).slice(8).split("|")[0]!)).length;
   }
   await ImportRow.deleteMany({ importJobId: job._id });
   await ImportRow.insertMany(docs, { lean: true });
@@ -292,6 +292,7 @@ export async function revertImport(id: string, reason: string, actor: Actor) {
       let touched = edited
         || !!await FaultReport.exists(usedIn).session(session) || !!await MaintenanceRecord.exists(usedIn).session(session)
         || !!await Document.exists({ equipmentIds: inEq }).session(session) || !!await InsulationTest.exists({ circuitId: inCi, createdByImportId: null }).session(session)
+        || !!await Circuit.exists({ createdByImportId: null, $or: [{ sourceEquipmentId: inEq }, { destinationEquipmentId: inEq }] }).session(session)
         || !!await Equipment.exists({ _id: inEq, "locationReports.0": t({ $exists: true }) }).session(session);
       for (const u of undo.filter((u) => u.model === "Equipment" || u.model === "Circuit")) {
         const now = await mongoose.model(u.model).findById(u.doc._id).select("revision").session(session).lean() as any;

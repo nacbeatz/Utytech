@@ -5,7 +5,7 @@ import { api, patch, post, type CircuitFull, type EquipmentSummary, type Test } 
 import { cableText, date, flagText, testValue } from "@/services/format.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { buttonClass, Button, Drawer, EditButton, Empty, ErrorNote, Field, Input, Loading, More, openSection, Select, StatusBadge } from "@/components/ui.tsx";
-import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, LOAD_HINT, loadIsOpen, LoadInput, SourceTag, VerifyButton, wordsBefore } from "@/components/records.tsx";
+import { CircuitRoute, equipmentUrl, Fact, Facts, Flags, LOAD_HINT, loadIsOpen, LoadInput, RemoveCircuit, SourceTag, VerifyButton, wordsBefore } from "@/components/records.tsx";
 
 export function TestHistory({ tests }: { tests: Test[] }) {
   if (!tests.length) return <Empty>No insulation test is recorded for this circuit.</Empty>;
@@ -116,10 +116,11 @@ export function CircuitDrawer({ id, onClose }: { id: string | null; onClose: () 
           </Facts> : <Empty>No protective device is recorded for this circuit.</Empty>}</section>
         <section id="tests"><h3 className="mb-2 font-semibold">Insulation tests</h3><TestHistory tests={c.tests} /></section>
         {can("technical:approve") && <Review key={c.revision} c={c} />}
-        <More title="Source evidence">
+        {!c.sourceRecord && <div className="space-y-2 text-sm text-muted"><p>Not in the workbook. Added in the app by {c.provenance.destinationText?.note ?? "a person"}</p><RemoveCircuit c={c} onDone={onClose} /></div>}
+        {c.sourceRecord && <More title="Source evidence">
           {c.evidence.map((e) => <div key={e._id} className="mb-4 last:mb-0"><p className="mb-2 break-words text-xs text-muted">{e.workbook} · {e.worksheet} · row {e.row} · version {e.version}</p>
             <table className="w-full text-left text-xs"><thead><tr className="text-muted"><th className="py-1 pr-2 font-medium">Cell</th><th className="py-1 pr-2 font-medium">Column</th><th className="py-1 font-medium">Exact value</th></tr></thead><tbody className="divide-y">{e.cells.map((x) => <tr key={x.cell}><td className="py-1 pr-2 align-top font-mono">{x.cell}</td><td className="py-1 pr-2 align-top text-muted">{x.header ?? "–"}</td><td className="break-words py-1 font-mono whitespace-pre-wrap">{String(x.raw)}{x.mergedRange && <span className="text-muted"> (merged {x.mergedRange})</span>}{x.comment && <span className="block text-muted">Comment: {x.comment}</span>}</td></tr>)}</tbody></table></div>)}
-        </More>
+        </More>}
       </>}
     </Drawer>
   );

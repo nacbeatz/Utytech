@@ -139,8 +139,19 @@ for (const width of [320, 1280]) test(`an administrator adds the load of a circu
   await old.getByRole("button", { name: `W${width}`, exact: true }).click(); await expect(d).toContainText("The workbook says “Load bank”");
   await page.goto(`/search?q=C${width}`); await expect(page.getByRole("main")).toContainText(load); await noOverflow(page);
 });
+for (const width of [320, 1280]) test(`an administrator adds a circuit from a drawing and removes it again at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "administrator"); await page.goto("/equipment/BH-DP.3?tab=electrical");
+  const list = page.getByTestId("outgoing"), d = page.getByRole("dialog"), feeder = `M${width}-F1`, load = `Dedusting fan ${width}`, row = list.getByRole("listitem").filter({ hasText: feeder });
+  await list.getByRole("button", { name: "Add circuit" }).click(); await expect(d.getByRole("button", { name: "Save circuit" })).toBeDisabled();
+  await d.getByLabel("Feeder number").fill(feeder); await d.getByLabel("Load or destination").fill(load); await d.getByLabel("Cable type").fill("OLFLEX 130 H"); await d.getByLabel("Cable size").fill("4G2,5"); await d.getByLabel("Protective device type").selectOption("MOTOR_PROTECTION_SWITCH"); await d.getByLabel("Rating or setting (A)").fill("2,2-3,2"); await d.getByLabel("Reason or evidence").fill("Drawing, page 1");
+  await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/add-circuit-${width}.png` });
+  await d.getByRole("button", { name: "Save circuit" }).click(); await expect(d).toHaveCount(0); await expect(row).toContainText(load); await expect(page.getByTestId("network").getByRole("button", { name: load, exact: true })).toHaveClass(/text-ok-text/); await noOverflow(page);
+  await row.getByRole("button", { name: `Details of ${feeder}` }).click(); await expect(row).toContainText("4 × 2.5 mm² (incl. PE)"); await expect(row).toContainText("2,2-3,2");
+  await row.getByRole("button", { name: feeder, exact: true }).click(); await expect(d).toContainText("Not in the workbook"); await expect(d).toContainText("MOTOR PROTECTION SWITCH"); await d.getByRole("button", { name: "Remove circuit" }).click();
+  const sure = page.getByRole("dialog", { name: `Remove circuit ${feeder}?` }); await sure.getByLabel("Reason or evidence").fill("Test"); await sure.getByRole("button", { name: "Remove", exact: true }).click(); await expect(page.getByRole("dialog")).toHaveCount(0); await expect(row).toHaveCount(0);
+});
 test("others see that a load is missing, without a button to add it", async ({ page }) => {
-  await signIn(page, "engineer"); await page.goto("/circuits?flag=no_destination_recorded"); await expect(page.getByLabel("Filter circuits")).toHaveValue("noload"); await page.goto("/equipment/UT-DPG.3?tab=electrical"); await expect(page.getByTestId("outgoing")).toContainText("Pump room lighting"); await expect(page.getByRole("button", { name: /(Add|Edit) load/ })).toHaveCount(0);
+  await signIn(page, "engineer"); await page.goto("/circuits?flag=no_destination_recorded"); await expect(page.getByLabel("Filter circuits")).toHaveValue("noload"); await page.goto("/equipment/UT-DPG.3?tab=electrical"); await expect(page.getByTestId("outgoing")).toContainText("Pump room lighting"); await expect(page.getByRole("button", { name: /(Add|Edit) (load|circuit)/ })).toHaveCount(0);
 });
 
 test("a failed insulation test stays in sight while the details are closed", async ({ page }) => {

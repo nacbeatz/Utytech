@@ -81,6 +81,8 @@ export function apiRoutes(config: Config, store: FileStore) {
   r.delete("/rooms/:id", edit, async (req, res) => { await R.deleteRoom(id(req.params.id), parse(S.deleteRoomSchema, req.body), actor(req)); res.status(204).end(); });
   r.patch("/site", edit, async (req, res) => void res.json(await R.patchSite(parse(S.siteSchema, req.body), actor(req))));
   r.post("/equipment/:id/merge", edit, async (req, res) => { const b = parse(S.mergeEquipmentSchema, req.body); res.json(await R.mergeEquipment(id(req.params.id), b.duplicateId, b.reason, actor(req))); });
+  r.post("/equipment/:id/circuits", edit, async (req, res) => { const e = await R.loadEquipment(ref.parse(req.params.id)); res.status(201).json(await R.createCircuit(e._id, parse(S.createCircuitSchema, req.body), actor(req))); });
+  r.delete("/circuits/:id", edit, async (req, res) => { await R.deleteCircuit(id(req.params.id), parse(S.deleteCircuitSchema, req.body), actor(req)); res.status(204).end(); });
   r.patch("/circuits/:id", edit, async (req, res) => void res.json(await R.patchCircuit(id(req.params.id), parse(S.patchCircuitSchema, req.body), actor(req))));
   r.post("/circuits/:id/insulation-tests", approve, async (req, res) => void res.status(201).json(await R.addTest(id(req.params.id), parse(S.createTestSchema, req.body), actor(req))));
 

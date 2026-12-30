@@ -351,6 +351,26 @@ describe("technical corrections", () => {
   it("an import that people have built on cannot be silently reverted", async () => {
     expect((await ctx.as("administrator").post(`/imports/${bookId}/revert`).send({ reason: "x" })).body.error.code).toBe("records_in_use");
   });
+  it("an administrator adds a circuit that is not in the workbook, a later workbook does not double it, and only such a circuit can be removed", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), url = "/equipment/BH-DP.3/circuits", body = { feederReference: "M1-F1", destinationText: "Dedusting fan DCU1", cableType: "OLFLEX 130 H", cableSize: "4G2,5", deviceType: "MOTOR_PROTECTION_SWITCH", rating: "2,2-3,2", reason: "Drawing, page 1" };
+    const before = (await v.get(url)).body.total;
+    for (const who of ["viewer", "electrician", "engineer"] as const) await ctx.as(who).post(url).send(body).expect(403);
+    for (const bad of [{ destinationText: "" }, { destinationText: "x".repeat(201) }, { destinationText: "GEN1" }, { destinationText: "Incomer from TR-DP1.1" }, { destinationText: "BH-DP.3" }, { destinationText: { $ne: null } }, { reason: "" }, { deviceType: "TOASTER" }, { feederReference: "x".repeat(61) }, { sourceEquipmentId: "0".repeat(24) }]) await admin.post(url).send({ ...body, ...bad }).expect(400);
+    await admin.post("/equipment/NOT-THERE/circuits").send(body).expect(404); expect((await v.get(url)).body.total).toBe(before);
+    const made = (await admin.post(url).send(body).expect(201)).body;
+    expect(made).toMatchObject({ source: { equipmentId: "BH-DP.3" }, feederReference: "M1-F1", kind: "load", sourceRecord: null, evidence: [], verificationStatus: "needs_review", cable: { cableType: "OLFLEX 130 H", rawSize: "4G2,5", conductorCount: 4, crossSectionMm2: 2.5, includesProtectiveConductor: true }, protection: { deviceType: "MOTOR_PROTECTION_SWITCH", ratedCurrentA: null, provenance: { ratedCurrentA: { raw: "2,2-3,2", status: "needs_review" } } }, provenance: { destinationText: { cell: null, note: "administrator: Drawing, page 1" } } });
+    expect((await admin.post(url).send(body).expect(409)).body.error.code).toBe("feeder_in_use"); expect((await v.get(url)).body.total).toBe(before + 1);
+    expect((await v.get("/search?q=DCU1")).body.circuits.map((c: any) => c._id)).toEqual([made._id]); expect((await v.get("/equipment/BH-DP.3/downstream")).body.loads.map((c: any) => c.destinationText)).toContain("Dedusting fan DCU1");
+    expect(await AuditLog.findOne({ action: "circuit.create", entityId: made._id }).lean()).toMatchObject({ reason: "Drawing, page 1" });
+    const linked = (await admin.post(url).send({ destinationText: "ut-dpg.3", reason: "Label" }).expect(201)).body; expect(linked).toMatchObject({ destination: { equipmentId: "UT-DPG.3" }, cable: null, protection: null, flags: ["no_feeder_reference"] });
+    // The workbook catches up: its row is offered as a change to the same circuit. Circuits of the app do not count as missing from the file.
+    const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 41: { A: "BH-DP.3", B: "M1-F1", C: "Dedusting fan DCU1", F: 9 } }), NAME); expect(job.summary.counts.create ?? 0).toBe(0); expect(job.summary.counts.conflict).toBeGreaterThan(0); const plain = await importFile(ctx, await workbook(BASE_ROWS), NAME); expect(plain.summary.missingFromFile).toBe(0);
+    const gone = { revision: 0, reason: "Entered twice" }, row = (await v.get("/circuits?q=Pump room lighting")).body.items[0];
+    await ctx.as("engineer").delete(`/circuits/${linked._id}`).send(gone).expect(403); await admin.delete(`/circuits/${linked._id}`).send({ ...gone, revision: 7 }).expect(409); await admin.delete(`/circuits/${linked._id}`).send({ revision: 0 }).expect(400);
+    expect((await admin.delete(`/circuits/${row._id}`).send({ ...gone, revision: row.revision }).expect(409)).body.error.code).toBe("circuit_documented");
+    await admin.post(`/circuits/${linked._id}/insulation-tests`).send({ testDate: "2026-01-02", resistanceMOhm: 5, resistanceOperator: ">", recordedResult: "OK" }); expect((await admin.delete(`/circuits/${linked._id}`).send(gone).expect(409)).body.error.code).toBe("circuit_in_use");
+    await admin.delete(`/circuits/${made._id}`).send(gone).expect(204); await v.get(`/circuits/${made._id}`).expect(404); expect((await v.get(url)).body.total).toBe(before + 1); expect(await AuditLog.findOne({ action: "circuit.delete", entityId: made._id }).lean()).toMatchObject({ reason: "Entered twice" });
+  });
   it("an administrator names the load of a circuit without a destination, search finds it, and a blank cell does not erase it", async () => {
     const admin = ctx.as("administrator"), v = ctx.as("viewer"), row = { A: "LD-DP1", B: "F9" }, load = async (r: object) => { const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 40: r }), NAME); if (job.summary.counts.conflict) await admin.post(`/imports/${job._id}/resolve`).send({ all: true, decision: "accept_new", reason: "New issue" }).expect(200); await admin.post(`/imports/${job._id}/commit`).expect(200); return job; };
     await load(row);

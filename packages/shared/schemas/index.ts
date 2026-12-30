@@ -93,6 +93,12 @@ export const patchCircuitSchema = z.strictObject({
   }).optional(),
   verify: z.literal(true).optional(),
 });
+/** A circuit that is not in the workbook. Cable size and rating are written as on the drawing, and read like the cells of the workbook. */
+export const createCircuitSchema = z.strictObject({
+  feederReference: text(60).nullable().default(null), destinationText: text(200), reason: text(500),
+  cableType: optText(120), cableSize: optText(60), deviceType: z.enum(DEVICE_TYPES).nullable().default(null), rating: optText(30),
+});
+export const deleteCircuitSchema = z.strictObject(change);
 export const createTestSchema = z.strictObject({
   testDate: z.iso.date(), resistanceMOhm: z.number().min(0).max(1e9).nullable(), resistanceOperator: z.enum([">", "<", "="]).nullable(),
   testVoltage: z.number().positive().max(100000).nullish().transform((v) => v ?? null),

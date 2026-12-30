@@ -1,9 +1,9 @@
 import mongoose, { Types, type ClientSession } from "mongoose";
 import type { z } from "zod";
-import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
+import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createCircuitSchema, deleteCircuitSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
 import { Cable, Circuit, Connection, Document, Equipment, FaultReport, InsulationTest, Location, MaintenanceRecord, ProtectionDevice, Room, SiteSetting, SourceRecord, t } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
-import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
+import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, parseCable, parseProtection, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
 import { audit, type Actor } from "./audit.ts";
 
 export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -417,6 +417,62 @@ export async function mergeEquipment(keepId: string, duplicateId: string, reason
   return equipmentDetail(keepId);
 }
 
+/** What a person may write as a load: anything except the panel's own supply or a bus coupling. */
+function loadKind(text: string | null) {
+  const { kind, flags } = classifyDescription(text);
+  if (text && (kind === "incomer" || kind === "coupling" || SUPPLY_SOURCE.test(text))) throw new HttpError(400, "invalid_input", "This names a supply of the panel, not a load");
+  return { kind: text && kind !== "spare" ? "load" as const : kind, flags };
+}
+/** Registered equipment with exactly this identifier. */
+const named = async (x: string | null, session: ClientSession) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
+/** A feeder number stands once on a panel. */
+async function freeFeeder(panel: Types.ObjectId, f: string | null, self: Types.ObjectId | null, session: ClientSession) {
+  const key = f && idKey(f); if (!key) return;
+  const twin = (await Circuit.find({ sourceEquipmentId: panel, _id: t({ $ne: self }), feederTokens: key }).select("feederReference destinationText").session(session).lean()).find((c) => idKey(String(c.feederReference ?? "")) === key);
+  if (twin) throw new HttpError(409, "feeder_in_use", `This panel already has a circuit ${twin.feederReference}${twin.destinationText ? ` (${twin.destinationText})` : ""}`);
+}
+
+/** A circuit that is not in the workbook, such as one read from a drawing. It gets the key a row of the workbook would get, so a later workbook offers its row as a change to this circuit and not as a second one. */
+export async function createCircuit(panel: Types.ObjectId, b: z.output<typeof createCircuitSchema>, who: Actor) {
+  let id = "";
+  await withTransaction(async (session) => {
+    const source = await Equipment.findOne({ _id: panel, ...live }).select("key").session(session).lean(); if (!source) throw notFound("Equipment");
+    const { kind, flags: said } = loadKind(b.destinationText), dest = await named(b.destinationText, session), by = (raw: string | null = null, read = true) => ({ ...manual(who, b.reason, null), raw, ...(read ? {} : { status: "needs_review" }) });
+    if (dest?._id.equals(panel)) throw new HttpError(400, "invalid_input", "A circuit cannot feed its own source");
+    await freeFeeder(panel, b.feederReference, null, session);
+    const base = b.feederReference ? `circuit:${source.key}|${idKey(b.feederReference)}` : `circuit:${source.key}||${idKey(b.destinationText)}`; let n = 1;
+    while (await Circuit.exists({ recordKey: `${base}#${n}` }).session(session)) n++;
+    const cable = parseCable(b.cableType, b.cableSize), rating = parseProtection(b.rating, null, null), k = cable.value!, p = rating.value!;
+    const last = await Circuit.findOne({ sourceEquipmentId: panel }).sort({ sheetOrder: -1 }).select("sheetOrder").session(session).lean();
+    const [made] = await Circuit.create([{
+      recordKey: `${base}#${n}`, sourceEquipmentId: panel, destinationEquipmentId: dest?._id ?? null, feederReference: b.feederReference, feederTokens: b.feederReference ? feederTokens(b.feederReference) : [], destinationText: b.destinationText, kind, sheetOrder: (last?.sheetOrder ?? 0) + 1,
+      flags: [...said, ...cable.flags, ...rating.flags, ...(b.feederReference ? [] : ["no_feeder_reference"])], provenance: { destinationText: by(), ...(b.feederReference ? { feederReference: by() } : {}) },
+    }], { session });
+    id = String(made!._id); const refs: any = {};
+    if (dest) await Connection.create([{ circuitId: made!._id, sourceEquipmentId: panel, destinationEquipmentId: dest._id, basis: "engineer_review" }], { session });
+    if (b.cableType || b.cableSize) { const [c] = await Cable.create([{ ...k, circuitId: made!._id, cableType: b.cableType, rawSize: b.cableSize, searchKey: [b.cableType, b.cableSize].filter(Boolean).join(" ").toUpperCase(), flags: cable.flags, provenance: { ...(b.cableType ? { cableType: by(b.cableType) } : {}), ...(b.cableSize ? { crossSectionMm2: by(b.cableSize, k.crossSectionMm2 !== null) } : {}) } }], { session }); refs.cableId = c!._id; }
+    if (b.deviceType || b.rating) { const [d] = await ProtectionDevice.create([{ circuitId: made!._id, deviceType: b.deviceType, ratedCurrentA: p.ratedCurrentA, poles: p.poles, curve: p.curve, flags: rating.flags, provenance: { ...(b.deviceType ? { deviceType: by() } : {}), ...(b.rating ? { ratedCurrentA: by(b.rating, p.ratedCurrentA !== null) } : {}) } }], { session }); refs.protectionDeviceId = d!._id; }
+    if (Object.keys(refs).length) await Circuit.updateOne({ _id: made!._id }, { $set: refs }, { session });
+    await audit(who, { action: "circuit.create", entity: "circuit", entityId: id, reason: b.reason, changes: b }, session);
+  });
+  return circuitDetail(id);
+}
+
+/** Only a circuit that a person added can go away again. Rows of the workbook, and circuits with history, stay. */
+export async function deleteCircuit(id: string, b: z.output<typeof deleteCircuitSchema>, who: Actor) {
+  await withTransaction(async (session) => {
+    const before = await Circuit.findById(id).session(session).lean() as any; if (!before) throw notFound("Circuit");
+    if (before.revision !== b.revision) throw stale();
+    if (before.createdByImportId || before.sourceRecordIds.length) throw new HttpError(409, "circuit_documented", "This circuit is in the workbook, so it stays on record");
+    const own = { circuitId: before._id };
+    for (const m of [InsulationTest, FaultReport, MaintenanceRecord] as mongoose.Model<any>[]) if (await m.exists(own).session(session)) throw new HttpError(409, "circuit_in_use", "Tests or reports belong to this circuit, so it stays on record");
+    const parts = { cable: await Cable.findOne(own).session(session).lean(), protection: await ProtectionDevice.findOne(own).session(session).lean() };
+    for (const m of [Cable, ProtectionDevice, Connection] as mongoose.Model<any>[]) await m.deleteMany(own, { session });
+    if (!(await Circuit.deleteOne({ _id: before._id, revision: b.revision }, { session })).deletedCount) throw stale();
+    await audit(who, { action: "circuit.delete", entity: "circuit", entityId: id, reason: b.reason, changes: { before, ...parts } }, session);
+  });
+}
+
 export async function patchCircuit(id: string, input: z.output<typeof patchCircuitSchema>, who: Actor) {
   await withTransaction(async (session) => {
     const b = { ...input };
@@ -429,13 +485,11 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
       // A row that names the panel's own supply or a bus coupling is not a load. Changing its words would change the direction of the network.
       if (before.kind === "incomer" || before.kind === "coupling" || (before.kind === "load" && !before.destinationEquipmentId && SUPPLY_SOURCE.test(before.destinationText ?? ""))) throw new HttpError(409, "not_a_load", "This row names a supply or a coupling, not a load");
       if (!text && entered?.cell) throw new HttpError(400, "invalid_input", "The workbook names this load. Correct the name instead of removing it");
-      const { kind, flags: said } = classifyDescription(text);
-      if (text && (kind === "incomer" || kind === "coupling" || SUPPLY_SOURCE.test(text))) throw new HttpError(400, "invalid_input", "This names a supply of the panel, not a load");
+      const { kind, flags: said } = loadKind(text);
       // The exact identifier of registered equipment links to it, as in the workbook. A link that came from the earlier text goes with that text.
-      const named = async (x: string | null) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
-      const linked = before.destinationEquipmentId, old = linked && await named(before.destinationText);
-      if (b.destinationEquipmentId === undefined && (!linked || (old && old._id.equals(linked)))) { const now = await named(text); if (now || linked) b.destinationEquipmentId = now ? String(now._id) : null; }
-      set.destinationText = text; set.kind = text && kind !== "spare" ? "load" : kind;
+      const linked = before.destinationEquipmentId, old = linked && await named(before.destinationText, session);
+      if (b.destinationEquipmentId === undefined && (!linked || (old && old._id.equals(linked)))) { const now = await named(text, session); if (now || linked) b.destinationEquipmentId = now ? String(now._id) : null; }
+      set.destinationText = text; set.kind = kind;
       set.flags = [...before.flags.filter((x: string) => x !== "no_destination_recorded" && x !== "marked_cancelled"), ...said];
       set["provenance.destinationText"] = text ? manual(who, b.reason, entered) : null;
       changes.destinationText = { before: before.destinationText, after: text };
@@ -452,9 +506,8 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
       changes.destinationEquipmentId = { before: before.destinationEquipmentId, after: b.destinationEquipmentId };
     }
     if (b.feederReference !== undefined && b.feederReference !== before.feederReference) {
-      const f = b.feederReference, key = f && idKey(f);
-      const twin = key && (await Circuit.find({ sourceEquipmentId: before.sourceEquipmentId, _id: t({ $ne: before._id }), feederTokens: key }).select("feederReference destinationText").session(session).lean()).find((c) => idKey(String(c.feederReference ?? "")) === key);
-      if (twin) throw new HttpError(409, "feeder_in_use", `This panel already has a circuit ${twin.feederReference}${twin.destinationText ? ` (${twin.destinationText})` : ""}`);
+      const f = b.feederReference;
+      await freeFeeder(before.sourceEquipmentId, f, before._id, session);
       set.feederReference = f; set.feederTokens = f ? feederTokens(f) : [];
       set["provenance.feederReference"] = manual(who, b.reason, provOf(before, "feederReference"));
       set.flags = [...(set.flags ?? before.flags).filter((x: string) => x !== "no_feeder_reference"), ...(f ? [] : ["no_feeder_reference"])];

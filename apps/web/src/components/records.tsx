@@ -1,11 +1,11 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router";
-import type { Provenance } from "@utilitytech/shared/types";
-import { patch, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
+import { DEVICE_TYPES, type Provenance } from "@utilitytech/shared/types";
+import { api, patch, post, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { cableText, date, flagText, rowRef, testValue } from "@/services/format.ts";
-import { Badge, Button, cn, Dialog, ErrorNote, Field, Input } from "./ui.tsx";
+import { Badge, Button, cn, Dialog, ErrorNote, Field, Input, Select } from "./ui.tsx";
 
 export const equipmentUrl = (id: string, tab?: string) => `/equipment/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ""}`;
 
@@ -63,6 +63,47 @@ export function EditLoad({ c }: { c: Circuit }) {
         <Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. label in the panel, seen on site" /></Field>
         <ErrorNote error={save.error} />
         <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save load</Button></div>
+      </form>
+    </Dialog>
+  </>;
+}
+
+/** For a circuit that is not in the workbook, such as one read from a drawing. */
+export function AddCircuit({ panel }: { panel: string }) {
+  const can = useCan(), empty = { feeder: "", load: "", cableType: "", cableSize: "", deviceType: "", rating: "" }, [open, setOpen] = useState(false), [f, setF] = useState(empty), [reason, setReason] = useState("");
+  const bind = (k: keyof typeof empty) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) }), ready = !!f.load.trim() && !!reason.trim();
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => post(`/equipment/${encodeURIComponent(panel)}/circuits`, { feederReference: f.feeder.trim() || null, destinationText: f.load.trim(), cableType: f.cableType, cableSize: f.cableSize, deviceType: f.deviceType || null, rating: f.rating, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  if (!can("records:edit")) return null;
+  return <>
+    <Button size="sm" onClick={() => { setF(empty); setReason(lastReason); setOpen(true); }}><Plus aria-hidden />Add circuit</Button>
+    <Dialog open={open} onClose={close} title={`Add a circuit to ${panel}`} wide>
+      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(undefined); }}>
+        <Field label="Feeder number" hint="As printed on the panel or drawing. Empty if there is none"><Input autoFocus maxLength={60} className="font-mono" {...bind("feeder")} /></Field>
+        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput required value={f.load} onChange={(load) => setF({ ...f, load })} /></Field>
+        <Field label="Cable type"><Input maxLength={120} {...bind("cableType")} /></Field>
+        <Field label="Cable size" hint="As written, e.g. 4G2,5"><Input maxLength={60} {...bind("cableSize")} /></Field>
+        <Field label="Protective device type"><Select {...bind("deviceType")}><option value="">Not known</option>{DEVICE_TYPES.map((d) => <option key={d} value={d}>{d.replaceAll("_", " ")}</option>)}</Select></Field>
+        <Field label="Rating or setting (A)" hint="As written, e.g. 16 or 2,2-3,2"><Input maxLength={30} {...bind("rating")} /></Field>
+        <div className="space-y-3 sm:col-span-2"><Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. drawing number and page" /></Field>
+        <ErrorNote error={save.error} />
+        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save circuit</Button></div></div>
+      </form>
+    </Dialog>
+  </>;
+}
+/** Only for a circuit that a person added. */
+export function RemoveCircuit({ c, onDone }: { c: Circuit; onDone: () => void }) {
+  const can = useCan(), [open, setOpen] = useState(false), [reason, setReason] = useState("");
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(async () => { await api(`/circuits/${c._id}`, { method: "DELETE", body: { revision: c.revision, reason: reason.trim() } }); onDone(); });
+  if (c.sourceRecord || !can("records:edit")) return null;
+  return <>
+    <Button size="sm" onClick={() => setOpen(true)}>Remove circuit</Button>
+    <Dialog open={open} onClose={close} title={`Remove circuit ${c.feederReference ?? "without a feeder number"}?`}>
+      <p className="text-sm text-muted">Someone added this circuit in the app. Removing it cannot be undone here.</p>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) save.mutate(undefined); }}>
+        <Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. entered twice" /></Field>
+        <ErrorNote error={save.error} />
+        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !reason.trim()}>Remove</Button></div>
       </form>
     </Dialog>
   </>;

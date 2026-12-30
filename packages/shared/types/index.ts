@@ -56,7 +56,7 @@ export const POSITIONS = 20;
 export const wallBearing = (w: Wall, heading: number) => (heading + { front: 180, left: 270, back: 0, right: 90 }[w]) % 360;
 export const compassPoint = (bearing: number) => ["North", "North-east", "East", "South-east", "South", "South-west", "West", "North-west"][Math.round(bearing / 45) % 8]!;
 
-export const DEVICE_TYPES = ["MCB", "MCCB", "ACB", "FUSE", "RCD", "OVERLOAD_RELAY", "ELECTRONIC_TRIP_UNIT"] as const;
+export const DEVICE_TYPES = ["MCB", "MCCB", "ACB", "FUSE", "RCD", "OVERLOAD_RELAY", "MOTOR_PROTECTION_SWITCH", "ELECTRONIC_TRIP_UNIT"] as const;
 
 export const SYMPTOMS = {
   no_power: "No power",
