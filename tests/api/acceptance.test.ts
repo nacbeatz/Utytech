@@ -378,6 +378,8 @@ describe("technical corrections", () => {
     expect((await v.get("/equipment/NEW-DP7")).body).toMatchObject({ location: null, verificationStatus: "needs_review", upstream: [{ source: { equipmentId: "BH-MDP" } }] }); expect(await AuditLog.findOne({ action: "equipment.create", entityId: panel.destination._id }).lean()).toMatchObject({ reason: "Drawing" });
     const again = await add({ destinationText: "new-dp7", fedType: "panel", feederReference: "Z2" }); expect(again.destination._id).toBe(panel.destination._id);
     await add({ destinationText: "X", fedType: "toaster" }, 400); await add({ destinationText: "P".repeat(130), fedType: "panel" }, 400); await add({ destinationText: "BH-MDP", fedType: "panel" }, 400);
+    // The main breaker of the panel itself is no load.
+    expect(await add({ feederReference: "+01.BA001", destinationText: "Main circuit-breaker, incomer", fedType: "other", deviceType: "ACB", rating: "1600" })).toMatchObject({ kind: "device", fedType: null, destination: null, protection: { ratedCurrentA: 1600 } });
     expect(await add({ destinationText: "Spare", fedType: "panel" })).toMatchObject({ kind: "spare", fedType: null, destination: null }); await v.get("/equipment/Spare").expect(404);
     expect((await v.get("/search?q=fan")).body.circuits.map((c: any) => c._id)).toContain(fan._id);
     // Until someone chooses, the name decides, and choosing does not touch the name.

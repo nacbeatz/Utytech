@@ -422,7 +422,8 @@ export async function mergeEquipment(keepId: string, duplicateId: string, reason
 function loadKind(text: string | null) {
   const { kind, flags } = classifyDescription(text);
   if (text && (kind === "incomer" || kind === "coupling" || SUPPLY_SOURCE.test(text))) throw new HttpError(400, "invalid_input", "This names a supply of the panel, not a load");
-  return { kind: text && kind !== "spare" ? "load" as const : kind, flags };
+  // The panel's own main breaker stays a device, as in the workbook: it feeds nothing by itself.
+  return { kind, flags };
 }
 /** Registered equipment with exactly this identifier. */
 const named = async (x: string | null, session: ClientSession) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
