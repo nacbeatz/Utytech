@@ -74,10 +74,11 @@ export function EditLoad({ c }: { c: Circuit }) {
 }
 
 /** For a circuit that is not in the workbook, such as one read from a drawing. */
+export const VOLTAGE_HINT = "e.g. 400 V or 24 V DC. Empty if not known";
 export function AddCircuit({ panel }: { panel: string }) {
-  const can = useCan(), empty = { type: "", feeder: "", load: "", cableType: "", cableSize: "", deviceType: "", rating: "" }, [open, setOpen] = useState(false), [f, setF] = useState(empty), [reason, setReason] = useState("");
+  const can = useCan(), empty = { type: "", feeder: "", load: "", voltage: "", cableType: "", cableSize: "", deviceType: "", rating: "" }, [open, setOpen] = useState(false), [f, setF] = useState(empty), [reason, setReason] = useState("");
   const bind = (k: keyof typeof empty) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) }), ready = !!f.type && !!f.load.trim() && !!reason.trim();
-  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => post(`/equipment/${encodeURIComponent(panel)}/circuits`, { feederReference: f.feeder.trim() || null, destinationText: f.load.trim(), fedType: f.type || null, cableType: f.cableType, cableSize: f.cableSize, deviceType: f.deviceType || null, rating: f.rating, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => post(`/equipment/${encodeURIComponent(panel)}/circuits`, { feederReference: f.feeder.trim() || null, destinationText: f.load.trim(), fedType: f.type || null, voltage: f.voltage, cableType: f.cableType, cableSize: f.cableSize, deviceType: f.deviceType || null, rating: f.rating, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
   if (!can("records:edit")) return null;
   return <>
     <Button size="sm" onClick={() => { setF(empty); setReason(lastReason); setOpen(true); }}><Plus aria-hidden />Add circuit</Button>
@@ -90,6 +91,7 @@ export function AddCircuit({ panel }: { panel: string }) {
         <Field label="Cable size" hint="As written, e.g. 4G2,5"><Input maxLength={60} {...bind("cableSize")} /></Field>
         <Field label="Protective device type"><Select {...bind("deviceType")}><option value="">Not known</option>{DEVICE_TYPES.map((d) => <option key={d} value={d}>{d.replaceAll("_", " ")}</option>)}</Select></Field>
         <Field label="Rating or setting (A)" hint="As written, e.g. 16 or 2,2-3,2"><Input maxLength={30} {...bind("rating")} /></Field>
+        <Field label="Voltage" hint={VOLTAGE_HINT}><Input maxLength={20} {...bind("voltage")} /></Field>
         <div className="space-y-3 sm:col-span-2"><Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. drawing number and page" /></Field>
         <ErrorNote error={save.error} />
         <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save circuit</Button></div></div>
@@ -189,6 +191,7 @@ export function CircuitLine({ c, end, onOpen }: { c: Circuit; end: "from" | "to"
       <div id={id} hidden={!open} className="mb-2 mt-1 rounded-md bg-raised/50 p-3 text-sm">{open && <Facts>
         <Fact label="Cable" value={cableText(c.cable) ?? noted(c.cable?.rawSize)} />
         <Fact label="Rated current" value={c.protection?.ratedCurrentA ? `${c.protection.ratedCurrentA} A` : noted(c.protection?.provenance.ratedCurrentA?.raw)} />
+        <Fact label="Voltage" value={c.voltage} />
         <Fact label="Insulation test" value={t ? t.recordedResult === "NOT_APPLICABLE" ? "Not applicable" : t.recordedResult ?? "Result unclear" : null} missing="No test recorded" />
         <Fact label="Measurement" value={t && (testValue(t) ?? noted(t.rawValue))} />
         <Fact label="Test date" value={t && date(t.testDate)} missing={t ? "Without a valid date" : "Not recorded"} />

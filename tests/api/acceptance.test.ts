@@ -389,6 +389,16 @@ describe("technical corrections", () => {
     expect(await put({ fedType: "motor" })).toMatchObject({ fedType: "motor", feeds: "load", destinationText: "Mixer QX" }); expect(await put({ fedType: "panel" })).toMatchObject({ destination: { equipmentId: "Mixer QX" }, feeds: "panel" });
     expect(await put({ destinationEquipmentId: null })).toMatchObject({ destination: null }); expect(await put({ destinationText: "Spare" })).toMatchObject({ kind: "spare", fedType: null }); await put({ fedType: "fan" }, 400);
   });
+  it("each feeder has its own voltage, entered by an administrator and never guessed", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), url = "/equipment/BH-MDP/circuits";
+    const made = (await admin.post(url).send({ reason: "Drawing", destinationText: "Volt test", feederReference: "V400", voltage: "400" }).expect(201)).body; expect(made).toMatchObject({ voltage: "400 V", provenance: { voltage: { note: "administrator: Drawing", cell: null } } });
+    expect((await admin.post(url).send({ reason: "Drawing", destinationText: "Volt test 2" }).expect(201)).body.voltage).toBeNull();
+    const put = async (voltage: unknown, status = 200, who = admin) => (await who.patch(`/circuits/${made._id}`).send({ revision: (await v.get(`/circuits/${made._id}`)).body.revision, reason: "Site owner", voltage }).expect(status)).body;
+    for (const ok of ["230 V", "24 V DC", "400/230 V", "15 kV", "0,4 kV"]) expect((await put(ok)).voltage).toBe(ok); for (const bad of ["high", "V", "<b>4</b>", "4".repeat(21), 400, { $gt: "" }]) await put(bad, 400);
+    await put("230 V", 403, ctx.as("engineer")); await put("230 V", 403, v);
+    expect((await v.get("/equipment/BH-MDP/downstream?depth=1")).body.loads.find((c: any) => c._id === made._id).voltage).toBe("0,4 kV"); expect(await AuditLog.findOne({ action: "circuit.update", entityId: made._id }).sort({ _id: -1 }).lean()).toMatchObject({ reason: "Site owner", changes: { voltage: { before: "15 kV", after: "0,4 kV" } } });
+    expect((await put("")).voltage).toBeNull(); expect((await put(null)).voltage).toBeNull();
+  });
   it("an administrator names the load of a circuit without a destination, search finds it, and a blank cell does not erase it", async () => {
     const admin = ctx.as("administrator"), v = ctx.as("viewer"), row = { A: "LD-DP1", B: "F9" }, load = async (r: object) => { const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 40: r }), NAME); if (job.summary.counts.conflict) await admin.post(`/imports/${job._id}/resolve`).send({ all: true, decision: "accept_new", reason: "New issue" }).expect(200); await admin.post(`/imports/${job._id}/commit`).expect(200); return job; };
     await load(row);

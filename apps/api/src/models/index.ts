@@ -53,7 +53,7 @@ export const Circuit = model("Circuit", new Schema({
   recordKey: { type: String, required: true, unique: true },
   sourceEquipmentId: { type: Id, ref: "Equipment", required: true, index: true }, destinationEquipmentId: nul(Id, { ref: "Equipment", index: true }),
   feederReference: nul(String), feederTokens: { type: [String], default: [], index: true },
-  destinationText: nul(String), kind: { type: String, enum: ["load", "spare", "incomer", "coupling", "device", "none"], default: "load" }, fedType: nul(String),
+  destinationText: nul(String), kind: { type: String, enum: ["load", "spare", "incomer", "coupling", "device", "none"], default: "load" }, fedType: nul(String), voltage: nul(String),
   loadKw: nul(Number), cableId: nul(Id, { ref: "Cable" }), protectionDeviceId: nul(Id, { ref: "ProtectionDevice" }),
   sourceRecordIds: { type: [Id], default: [] }, sheetOrder: { type: Number, default: 0 }, ...tracked,
 }, opts).index({ sourceEquipmentId: 1, sheetOrder: 1 }).index({ flags: 1 }));

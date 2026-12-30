@@ -76,6 +76,8 @@ export const siteSchema = z.strictObject({ heading: z.number().int().min(0).max(
 export const locationReportSchema = z.strictObject({ note: text(1000) });
 export const mergeEquipmentSchema = z.strictObject({ duplicateId: objectId, reason: text(500) });
 const fedType = z.enum(Object.keys(FED_TYPES) as [FedType, ...FedType[]]);
+/** As written, such as "400 V" or "24 V DC". A number alone means volts. */
+const voltage = z.string().trim().max(20).nullable().transform((v) => !v ? null : /^\d+([.,]\d+)?$/.test(v) ? `${v} V` : v).refine((v) => v === null || /^\d+([.,/]\d+)* ?k?V( ?(AC|DC))?$/i.test(v), "Write the voltage as 400 V or 24 V DC");
 export const patchCircuitSchema = z.strictObject({
   ...change,
   /** null removes a number that was entered by mistake. */
@@ -85,6 +87,7 @@ export const patchCircuitSchema = z.strictObject({
   destinationText: text(200).nullable().optional(),
   /** "panel" also registers the panel when it is not registered yet, and links to it. */
   fedType: fedType.nullable().optional(),
+  voltage: voltage.optional(),
   cable: z.strictObject({
     cableType: optText(120).optional(), conductorCount: z.number().int().min(1).max(200).nullable().optional(), crossSectionMm2: z.number().positive().max(5000).nullable().optional(), peMm2: z.number().positive().max(5000).nullable().optional(),
     lengthM: z.number().positive().max(100000).nullable().optional(), route: optText(300).optional(), termination: optText(300).optional(), installationMethod: optText(300).optional(),
@@ -98,7 +101,7 @@ export const patchCircuitSchema = z.strictObject({
 });
 /** A circuit that is not in the workbook. Cable size and rating are written as on the drawing, and read like the cells of the workbook. */
 export const createCircuitSchema = z.strictObject({
-  feederReference: text(60).nullable().default(null), destinationText: text(200), fedType: fedType.nullable().default(null), reason: text(500),
+  feederReference: text(60).nullable().default(null), destinationText: text(200), fedType: fedType.nullable().default(null), voltage: voltage.default(null), reason: text(500),
   cableType: optText(120), cableSize: optText(60), deviceType: z.enum(DEVICE_TYPES).nullable().default(null), rating: optText(30),
 });
 export const deleteCircuitSchema = z.strictObject(change);

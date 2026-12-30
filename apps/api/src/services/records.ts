@@ -454,8 +454,8 @@ export async function createCircuit(panel: Types.ObjectId, b: z.output<typeof cr
     const cable = parseCable(b.cableType, b.cableSize), rating = parseProtection(b.rating, null, null), k = cable.value!, p = rating.value!;
     const last = await Circuit.findOne({ sourceEquipmentId: panel }).sort({ sheetOrder: -1 }).select("sheetOrder").session(session).lean();
     const [made] = await Circuit.create([{
-      recordKey: `${base}#${n}`, sourceEquipmentId: panel, destinationEquipmentId: dest?._id ?? null, feederReference: b.feederReference, feederTokens: b.feederReference ? feederTokens(b.feederReference) : [], destinationText: b.destinationText, kind, fedType: kind === "load" ? b.fedType : null, sheetOrder: (last?.sheetOrder ?? 0) + 1,
-      flags: [...said, ...cable.flags, ...rating.flags, ...(b.feederReference ? [] : ["no_feeder_reference"])], provenance: { destinationText: by(), ...(b.feederReference ? { feederReference: by() } : {}) },
+      recordKey: `${base}#${n}`, sourceEquipmentId: panel, destinationEquipmentId: dest?._id ?? null, feederReference: b.feederReference, feederTokens: b.feederReference ? feederTokens(b.feederReference) : [], destinationText: b.destinationText, kind, fedType: kind === "load" ? b.fedType : null, voltage: b.voltage, sheetOrder: (last?.sheetOrder ?? 0) + 1,
+      flags: [...said, ...cable.flags, ...rating.flags, ...(b.feederReference ? [] : ["no_feeder_reference"])], provenance: { destinationText: by(), ...(b.feederReference ? { feederReference: by() } : {}), ...(b.voltage ? { voltage: by() } : {}) },
     }], { session });
     id = String(made!._id); const refs: any = {};
     if (dest) await Connection.create([{ circuitId: made!._id, sourceEquipmentId: panel, destinationEquipmentId: dest._id, basis: "engineer_review" }], { session });
@@ -528,6 +528,10 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
       set["provenance.feederReference"] = manual(who, b.reason, provOf(before, "feederReference"));
       set.flags = [...(set.flags ?? before.flags).filter((x: string) => x !== "no_feeder_reference"), ...(f ? [] : ["no_feeder_reference"])];
       changes.feederReference = { before: before.feederReference, after: f };
+    }
+    if (b.voltage !== undefined && b.voltage !== (before.voltage ?? null)) {
+      set.voltage = b.voltage; set["provenance.voltage"] = manual(who, b.reason, provOf(before, "voltage"));
+      changes.voltage = { before: before.voltage ?? null, after: b.voltage };
     }
     for (const [part, model, field] of [["cable", Cable, "cableId"], ["protection", ProtectionDevice, "protectionDeviceId"]] as ["cable" | "protection", mongoose.Model<any>, string][]) {
       if (!b[part]) continue;
