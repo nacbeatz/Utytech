@@ -69,7 +69,7 @@ describe("specification §12 and §17", () => {
     const v = ctx.as("viewer"), admin = ctx.as("administrator"), get = async (p: string) => (await v.get(p).expect(200)).body;
     const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 20: { A: "TR-DP9.5", B: "+20.BA001", C: "TRF 1_2500kVA AF - T7395", G: 5000 }, 21: { A: "TR-DP9.5", B: "B01", C: "Heater" }, 22: { A: "TR-DP9.4", B: "+20.BA001", C: "TRF 2_2500kVA AF - T7394" } }), NAME);
     await admin.post(`/imports/${job._id}/commit`).expect(200);
-    const before = (await get("/dashboard")).unlinkedDestinations, made: string[] = [];
+    const before = (await get("/dashboard")).unregisteredPanels, made: string[] = [];
     for (const [equipmentId, description] of [["TR 9.5", "Transformer 2500 kVA (KT-7395); feeds TR-DP9.5"], ["TR 9.4", "Transformer 2500 kVA (KT-7394); feeds TR-DP9.9"]]) made.push((await admin.post("/equipment").send({ equipmentId, category: "Transformer", description }).expect(201)).body._id);
     const detail = await get("/equipment/TR-DP9.5"), row = detail.upstream[0], up = await get("/equipment/TR-DP9.5/upstream"), down = await get("/equipment/TR%209.5/downstream?depth=2");
     expect(row).toMatchObject({ documentedSupply: true, supplyBasis: "register", assumedSupply: false, verificationStatus: "needs_review", source: { equipmentId: "TR 9.5" }, destination: { equipmentId: "TR-DP9.5" }, destinationText: "TRF 1_2500kVA AF - T7395" });
@@ -79,7 +79,7 @@ describe("specification §12 and §17", () => {
     expect((await get("/equipment/TR%209.5")).outgoingCount).toBe(1); expect((await get("/equipment/TR%209.5/circuits?q=TRF")).items.map((c: any) => c.destination.equipmentId)).toEqual(["TR-DP9.5"]); expect((await get("/equipment/TR%209.5/circuits?q=heater")).total).toBe(0);
     // Same serial number, but the register names another panel: stays an unverified supply.
     expect((await get("/equipment/TR-DP9.4")).upstream[0]).toMatchObject({ documentedSupply: false, assumedSupply: true, source: { equipmentId: "TR-DP9.4" } });
-    expect((await get("/dashboard")).unlinkedDestinations).toBe(before - 1); expect((await Circuit.findById(row._id).lean())!.destinationEquipmentId).toBeNull();
+    expect((await get("/dashboard")).unregisteredPanels).toBe(before); expect((await Circuit.findById(row._id).lean())!.destinationEquipmentId).toBeNull();
     for (const _id of made) await Equipment.deleteOne({ _id }); await admin.post(`/imports/${job._id}/revert`).send({ reason: "cleanup" }).expect(200);
   });
   it("links the warehouse transformer on the site owner's word, and says so", async () => {
@@ -146,6 +146,16 @@ describe("specification §12 and §17", () => {
     const d = (await ctx.as("viewer").get("/dashboard")).body;
     expect(d).toMatchObject({ equipment: await Equipment.countDocuments({}), circuits: 9, connections: 2, missingLocations: 4, testsNeedingReview: 3 });
     expect(d.possibleDuplicates).toEqual([]);
+  });
+  it("the dashboard counts circuits to unregistered panels, transformers and busbars, not end loads or supplies", async () => {
+    const count = async () => (await ctx.as("viewer").get("/dashboard").expect(200)).body.unregisteredPanels, before = await count(), source = await Equipment.findOne({ equipmentId: "UT-MDP" }).lean(), panel = await Equipment.findOne({ equipmentId: "UT-DPG.3" }).lean();
+    const add = (n: number, c: object) => Circuit.create({ recordKey: `count#${n}`, sourceEquipmentId: source!._id, kind: "load", ...c } as any);
+    try {
+      await add(1, { destinationText: "Office lighting" }); await add(2, { destinationText: "TRF 9_2500kVA AF" }); await add(3, { destinationText: "LIFT 99 PANEL", kind: "spare" }); await add(4, { destinationText: "LIFT 98 PANEL", destinationEquipmentId: panel!._id }); await add(5, { destinationText: "STIRRER PANEL 9", fedType: "motor" });
+      expect(await count()).toBe(before);
+      await add(6, { destinationText: "LIFT 97 PANEL" }); await add(7, { destinationText: "FH-99-1.1 Transformer" }); await add(8, { destinationText: "Rail QX", fedType: "busbar" });
+      expect(await count()).toBe(before + 3);
+    } finally { await Circuit.deleteMany({ recordKey: /^count#/ }); }
   });
 });
 

@@ -350,7 +350,7 @@ for (const width of [320, 1280]) test(`the dashboard has the search and the mode
   // The lists stand beside the heading, or under it on a phone, and never on the picture.
   const box = async (l: ReturnType<Page["getByRole"]>) => (await l.boundingBox())!, picture = await box(page.getByTestId("site-model")), title = await box(page.getByRole("heading", { name: "Site in 3D" }));
   for (const name of ["Buildings: All buildings", "Levels: All levels"]) { const b = await box(page.getByRole("button", { name })); expect(b.y + b.height).toBeLessThanOrEqual(picture.y); if (width === 1280) { expect(b.x).toBeGreaterThan(title.x + title.width); expect(Math.abs(b.y + b.height / 2 - title.y - title.height / 2)).toBeLessThan(2); } }
-  await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/dash-${width}.png` });
+  await expect(page.getByText("End loads, such as lighting and fans, are not counted.")).toBeVisible(); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/dash-${width}.png`, fullPage: true });
   if (width === 320) await page.getByRole("button", { name: "Menu" }).click(); for (const name of ["Equipment", "Network", "Faults", "Documents"]) await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true })).toBeVisible();
 });
 

@@ -21,6 +21,8 @@ async function placed(rows: any[]) {
   const ids = rows.map((e) => e.roomId).filter(Boolean), rooms = new Map((ids.length ? await Room.find({ _id: t({ $in: ids }) as any }).select("name").lean() : []).map((r) => [String(r._id), r]));
   return rows.map(({ locationId, ...e }) => ({ ...e, location: withPlace(locationId, rooms.get(String(e.roomId))) }));
 }
+/** What a circuit feeds: as someone chose it, otherwise as its name says. */
+const feedsOf = (c: { fedType?: string | null; destinationText?: string | null }) => c.fedType ? PASSES_ON.find((x) => x === c.fedType) ?? "load" : feedsByName(c.destinationText ?? null);
 /** Rows of a panel that are shown as its supply although the workbook gives no direction. */
 const assumedSupply = { kind: "load", destinationEquipmentId: null, destinationText: SUPPLY_SOURCE };
 const suppliesOf = (id: Types.ObjectId): any => ({ sourceEquipmentId: id, ...assumedSupply });
@@ -120,7 +122,7 @@ export async function circuits(filter: any, o: { limit?: number; skip?: number; 
   const e = by(eq), k = by(cables), p = by(protections), s = by(sources);
   const end = (id: any) => { const d = id && e.get(String(id)); return d ? { _id: d._id, equipmentId: d.equipmentId, category: d.category, location: d.location, locationVerified: d.locationVerified } : null; };
   return list.map((c) => ({
-    ...c, feeds: c.fedType ? PASSES_ON.find((x) => x === c.fedType) ?? "load" : feedsByName(c.destinationText as string | null), standby: c.destinationEquipmentId ? [e.get(String(c.sourceEquipmentId))?.equipmentId ?? "", ...(e.get(String(c.sourceEquipmentId))?.aliases ?? [])].some((n) => STANDBY_PANEL.test(n)) : c.kind === "incomer" && STANDBY_INLET.test(String(c.destinationText ?? "")), documentedSupply: linked.has(String(c._id)), supplyBasis: linked.get(String(c._id))?.basis ?? null, assumedSupply: !linked.has(String(c._id)) && c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? "")), incomerRow: c.kind === "incomer" && !c.destinationEquipmentId && INCOMER_ROW.test(String(c.destinationText ?? "")), source: end(linked.get(String(c._id))?.sourceEquipmentId ?? c.sourceEquipmentId), destination: end(linked.get(String(c._id))?.destinationEquipmentId ?? c.destinationEquipmentId), cable: k.get(String(c.cableId)) ?? null, protection: p.get(String(c.protectionDeviceId)) ?? null,
+    ...c, feeds: feedsOf(c as any), standby: c.destinationEquipmentId ? [e.get(String(c.sourceEquipmentId))?.equipmentId ?? "", ...(e.get(String(c.sourceEquipmentId))?.aliases ?? [])].some((n) => STANDBY_PANEL.test(n)) : c.kind === "incomer" && STANDBY_INLET.test(String(c.destinationText ?? "")), documentedSupply: linked.has(String(c._id)), supplyBasis: linked.get(String(c._id))?.basis ?? null, assumedSupply: !linked.has(String(c._id)) && c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? "")), incomerRow: c.kind === "incomer" && !c.destinationEquipmentId && INCOMER_ROW.test(String(c.destinationText ?? "")), source: end(linked.get(String(c._id))?.sourceEquipmentId ?? c.sourceEquipmentId), destination: end(linked.get(String(c._id))?.destinationEquipmentId ?? c.destinationEquipmentId), cable: k.get(String(c.cableId)) ?? null, protection: p.get(String(c.protectionDeviceId)) ?? null,
     latestTest: tests.find((x) => x.circuitId.equals(c._id)) ?? null, testCount: tests.filter((x) => x.circuitId.equals(c._id)).length, sourceRecord: s.get(String(c.sourceRecordIds.at(-1))) ?? null,
   }));
 }
@@ -211,11 +213,12 @@ export async function dashboard() {
     Equipment.countDocuments(live), Circuit.countDocuments({}), Connection.countDocuments({}), Equipment.countDocuments({ ...live, locationId: null }), Equipment.countDocuments({ ...live, locationId: t({ $ne: null }), locationVerified: false }),
     InsulationTest.countDocuments({}), InsulationTest.countDocuments(testNeedsReview()), FaultReport.countDocuments({ status: t({ $ne: "resolved" }) }), MaintenanceRecord.countDocuments({ status: "open" }),
     Equipment.aggregate([{ $match: { mergedIntoId: null } }, { $group: { _id: "$category", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
-    Promise.all([Circuit.countDocuments({ kind: "load", destinationEquipmentId: null }), supplyLinks()]).then(([n, l]) => n - l.length),
+    // An end load, such as lighting, is not equipment that has to be registered. A supply of the panel is not something it feeds.
+    Circuit.find({ kind: "load", destinationEquipmentId: null }).select("destinationText fedType").lean().then((l: any[]) => l.filter((c) => feedsOf(c) !== "load" && !SUPPLY_SOURCE.test(c.destinationText ?? "")).length),
     Equipment.aggregate([{ $match: { mergedIntoId: null } }, { $group: { _id: "$looseKey", items: { $push: { _id: "$_id", equipmentId: "$equipmentId" } }, n: { $sum: 1 } } }, { $match: { n: { $gt: 1 } } }, { $sort: { _id: 1 } }]),
     Document.countDocuments({ approvalStatus: "pending" }),
   ]);
-  return { equipment, circuits: circuitCount, connections, missingLocations, unverifiedLocations, tests, testsNeedingReview, openMaintenanceIssues: openFaults + openMaintenance, openFaults, openMaintenance, categories: categories.map((c) => ({ category: c._id, count: c.count })), unlinkedDestinations: unlinked, possibleDuplicates: duplicates.map((d) => d.items), pendingDocuments };
+  return { equipment, circuits: circuitCount, connections, missingLocations, unverifiedLocations, tests, testsNeedingReview, openMaintenanceIssues: openFaults + openMaintenance, openFaults, openMaintenance, categories: categories.map((c) => ({ category: c._id, count: c.count })), unregisteredPanels: unlinked, possibleDuplicates: duplicates.map((d) => d.items), pendingDocuments };
 }
 
 const aliasSet = async (aliases: string[], self: Types.ObjectId | null) => {
