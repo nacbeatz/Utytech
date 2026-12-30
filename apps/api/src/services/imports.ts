@@ -222,7 +222,7 @@ async function commitCircuits(job: any, rows: any[], session: ClientSession) {
       else if (next) { const nid = newId(); push(bag, model, { ...next, _id: nid, circuitId: before._id, createdByImportId: job._id }); refs[field] = nid; }
       else if (prev) refs[field] = null;
     }
-    await Circuit.updateOne({ _id: before._id }, { $set: { ...circuit, ...refs, verificationStatus: "needs_review", sourceRecordIds: [...before.sourceRecordIds, src._id], ...(relink ? { destinationEquipmentId: null } : {}) }, $inc: { revision: 1 } }, { session });
+    await Circuit.updateOne({ _id: before._id }, { $set: { ...circuit, ...refs, verificationStatus: "needs_review", sourceRecordIds: [...before.sourceRecordIds, src._id], ...(relink ? { destinationEquipmentId: null, fedType: null } : {}) }, $inc: { revision: 1 } }, { session });
     // A new measurement is added beside the old one; test history is never overwritten.
     if (test) {
       const known = await InsulationTest.findOne({ circuitId: before._id, testDate: test.testDate, rawResult: test.rawResult, rawValue: test.rawValue }).session(session).lean();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEVICE_TYPES, DOCUMENT_TYPES, EQUIPMENT_CATEGORIES, FEEDER_FIELDS, MAINTENANCE_TYPES, ROLES, SYMPTOMS, PLACEMENTS, POSITIONS, ROOM_PLACES } from "../types/index.ts";
+import { DEVICE_TYPES, FED_TYPES, DOCUMENT_TYPES, EQUIPMENT_CATEGORIES, FEEDER_FIELDS, MAINTENANCE_TYPES, ROLES, SYMPTOMS, PLACEMENTS, POSITIONS, ROOM_PLACES, type FedType } from "../types/index.ts";
 
 export const objectId = z.string().regex(/^[a-f0-9]{24}$/i, "Invalid id");
 const position = z.number().int().min(1).max(POSITIONS).nullable();
@@ -75,6 +75,7 @@ export const deleteRoomSchema = z.strictObject(change);
 export const siteSchema = z.strictObject({ heading: z.number().int().min(0).max(359).nullable(), reason: text(500) });
 export const locationReportSchema = z.strictObject({ note: text(1000) });
 export const mergeEquipmentSchema = z.strictObject({ duplicateId: objectId, reason: text(500) });
+const fedType = z.enum(Object.keys(FED_TYPES) as [FedType, ...FedType[]]);
 export const patchCircuitSchema = z.strictObject({
   ...change,
   /** null removes a number that was entered by mistake. */
@@ -82,6 +83,8 @@ export const patchCircuitSchema = z.strictObject({
   destinationEquipmentId: objectId.nullable().optional(),
   /** What the circuit feeds. The words of the workbook stay on record beside a correction. null removes a text that a person added. */
   destinationText: text(200).nullable().optional(),
+  /** "panel" also registers the panel when it is not registered yet, and links to it. */
+  fedType: fedType.nullable().optional(),
   cable: z.strictObject({
     cableType: optText(120).optional(), conductorCount: z.number().int().min(1).max(200).nullable().optional(), crossSectionMm2: z.number().positive().max(5000).nullable().optional(), peMm2: z.number().positive().max(5000).nullable().optional(),
     lengthM: z.number().positive().max(100000).nullable().optional(), route: optText(300).optional(), termination: optText(300).optional(), installationMethod: optText(300).optional(),
@@ -95,7 +98,7 @@ export const patchCircuitSchema = z.strictObject({
 });
 /** A circuit that is not in the workbook. Cable size and rating are written as on the drawing, and read like the cells of the workbook. */
 export const createCircuitSchema = z.strictObject({
-  feederReference: text(60).nullable().default(null), destinationText: text(200), reason: text(500),
+  feederReference: text(60).nullable().default(null), destinationText: text(200), fedType: fedType.nullable().default(null), reason: text(500),
   cableType: optText(120), cableSize: optText(60), deviceType: z.enum(DEVICE_TYPES).nullable().default(null), rating: optText(30),
 });
 export const deleteCircuitSchema = z.strictObject(change);

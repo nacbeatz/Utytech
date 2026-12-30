@@ -143,6 +143,10 @@ export function classifyDescription(desc: string | null): { kind: "load" | "spar
  */
 export const SUPPLY_SOURCE = /^(TRF\s*\d+[_\s]+\d+\s*kVA\b|GEN\s*\d+$|AWH-generator$|(incomer\s+)?zonnepanelen$|from\b.*\bUPS\b|.*\bUPS output$)/i;
 
+/** Whether a name in the workbook is that of a panel, for as long as nobody has chosen. Everything else counts as an end load. */
+export const namesPanel = (text: string | null) => !!text && !/light|verlicht|socket|stopcontact|heater|verwarm|busbar|\bfans?\b|\bin the panel\b/i.test(text)
+  && (/\b(panel|cabinet)\b/i.test(text) || /(^|[\s-])(F?MCC|LCC|PLC|MDP|RIO)[-_.]?\d*\b/.test(text) || /(^|-)(DPG?|UPG?|UDP|AUP|LP)[-_.]?\d*\b/.test(text));
+
 /** A panel's own row for its incoming side, such as "Incomer from TR-DP1.2" or "Spare Inlet TR-DPS". Listed as supply, not drawn: the map draws the feeder recorded at the supplying panel. */
 export const INCOMER_ROW = /^(incomer from|spare inlet)\b/i;
 

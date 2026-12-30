@@ -371,6 +371,23 @@ describe("technical corrections", () => {
     await admin.post(`/circuits/${linked._id}/insulation-tests`).send({ testDate: "2026-01-02", resistanceMOhm: 5, resistanceOperator: ">", recordedResult: "OK" }); expect((await admin.delete(`/circuits/${linked._id}`).send(gone).expect(409)).body.error.code).toBe("circuit_in_use");
     await admin.delete(`/circuits/${made._id}`).send(gone).expect(204); await v.get(`/circuits/${made._id}`).expect(404); expect((await v.get(url)).body.total).toBe(before + 1); expect(await AuditLog.findOne({ action: "circuit.delete", entityId: made._id }).lean()).toMatchObject({ reason: "Entered twice" });
   });
+  it("a circuit feeds a panel or an end load: a new panel is registered and linked, an end load is not", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), url = "/equipment/BH-MDP/circuits", add = async (b: object, status = 201) => (await admin.post(url).send({ reason: "Drawing", ...b }).expect(status)).body;
+    const fan = await add({ destinationText: "Extract EF77", fedType: "fan" }); expect(fan).toMatchObject({ fedType: "fan", feedsPanel: false, destination: null });
+    const panel = await add({ destinationText: "NEW-DP7", fedType: "panel" }); expect(panel).toMatchObject({ fedType: "panel", feedsPanel: true, destination: { equipmentId: "NEW-DP7", category: "DP" } });
+    expect((await v.get("/equipment/NEW-DP7")).body).toMatchObject({ location: null, verificationStatus: "needs_review", upstream: [{ source: { equipmentId: "BH-MDP" } }] }); expect(await AuditLog.findOne({ action: "equipment.create", entityId: panel.destination._id }).lean()).toMatchObject({ reason: "Drawing" });
+    const again = await add({ destinationText: "new-dp7", fedType: "panel", feederReference: "Z2" }); expect(again.destination._id).toBe(panel.destination._id);
+    await add({ destinationText: "X", fedType: "toaster" }, 400); await add({ destinationText: "P".repeat(130), fedType: "panel" }, 400); await add({ destinationText: "BH-MDP", fedType: "panel" }, 400);
+    expect(await add({ destinationText: "Spare", fedType: "panel" })).toMatchObject({ kind: "spare", fedType: null, destination: null }); await v.get("/equipment/Spare").expect(404);
+    expect((await v.get("/search?q=fan")).body.circuits.map((c: any) => c._id)).toContain(fan._id);
+    // Until someone chooses, the name decides, and choosing does not touch the name.
+    const named = async (t: string) => (await add({ destinationText: t })).feedsPanel;
+    for (const t of ["Stirrer Panel 3", "F10-X-PLC-2", "LIFT 7 PANEL F1-LP2", "AD-MDP"]) expect(await named(t), t).toBe(true); for (const t of ["TEMP HEAT UP BURNERS-1", "Panel room lighting", "Conveyor C1932", "UT-COMP7-6", "160A BUSBAR IN THE PANEL"]) expect(await named(t), t).toBe(false);
+    const c = await add({ destinationText: "Mixer QX" }), put = async (b: object, status = 200) => (await admin.patch(`/circuits/${c._id}`).send({ revision: (await v.get(`/circuits/${c._id}`)).body.revision, reason: "Seen on site", ...b }).expect(status)).body;
+    await ctx.as("engineer").patch(`/circuits/${c._id}`).send({ revision: 0, reason: "x", fedType: "panel" }).expect(403);
+    expect(await put({ fedType: "motor" })).toMatchObject({ fedType: "motor", feedsPanel: false, destinationText: "Mixer QX" }); expect(await put({ fedType: "panel" })).toMatchObject({ destination: { equipmentId: "Mixer QX" }, feedsPanel: true });
+    expect(await put({ destinationEquipmentId: null })).toMatchObject({ destination: null }); expect(await put({ destinationText: "Spare" })).toMatchObject({ kind: "spare", fedType: null }); await put({ fedType: "fan" }, 400);
+  });
   it("an administrator names the load of a circuit without a destination, search finds it, and a blank cell does not erase it", async () => {
     const admin = ctx.as("administrator"), v = ctx.as("viewer"), row = { A: "LD-DP1", B: "F9" }, load = async (r: object) => { const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 40: r }), NAME); if (job.summary.counts.conflict) await admin.post(`/imports/${job._id}/resolve`).send({ all: true, decision: "accept_new", reason: "New issue" }).expect(200); await admin.post(`/imports/${job._id}/commit`).expect(200); return job; };
     await load(row);

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router";
-import { DEVICE_TYPES, type Provenance } from "@utilitytech/shared/types";
+import { DEVICE_TYPES, FED_TYPES, type Provenance } from "@utilitytech/shared/types";
 import { api, patch, post, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { cableText, date, flagText, rowRef, testValue } from "@/services/format.ts";
@@ -38,6 +38,9 @@ export function LoadInput({ value, onChange, ...p }: { value: string; onChange: 
   return <><Input {...p} maxLength={200} list={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} placeholder="e.g. Conveyor C1932, Lighting" /><datalist id={id}>{[...new Set([...(data?.equipment ?? []).map((e) => e.equipmentId), ...named])].map((t) => <option key={t} value={t} />)}</datalist></>;
 }
 export const LOAD_HINT = "The exact identifier of registered equipment links to it";
+/** End loads and panels are drawn differently, so a person can say which it is. */
+export const FedSelect = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <Select value={value} onChange={(e) => onChange(e.target.value)}><option value="">Not chosen</option><option value="panel">Panel</option><optgroup label="End load">{Object.entries(FED_TYPES).filter(([k]) => k !== "panel").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</optgroup></Select>;
+const PanelNote = ({ show }: { show: boolean }) => show ? <p className="text-sm text-muted">Give the panel its exact identifier. If it is not registered yet, it is added to Equipment, without a location.</p> : null;
 /** The panel's own supply and bus couplings are rows in the same list, but they are not loads. */
 export const loadIsOpen = (c: Circuit) => !c.assumedSupply && !c.documentedSupply && !c.incomerRow && c.kind !== "incomer" && c.kind !== "coupling";
 /** The words of the workbook, where a person corrected them. */
@@ -46,23 +49,25 @@ export const wordsBefore = (c: Circuit) => { const p = c.provenance.destinationT
 let lastReason = "";
 /** Sits beside the load, or beside "No destination recorded". Registered equipment is changed in the circuit itself. */
 export function EditLoad({ c }: { c: Circuit }) {
-  const can = useCan(), [open, setOpen] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), line = c.feederReference ?? "without a feeder number", now = c.destinationText ?? "", first = wordsBefore(c);
-  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => patch(`/circuits/${c._id}`, { revision: c.revision, destinationText: text.trim() || null, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  const can = useCan(), [open, setOpen] = useState(false), [text, setText] = useState(""), [type, setType] = useState(""), [reason, setReason] = useState(""), line = c.feederReference ?? "without a feeder number", now = c.destinationText ?? "", first = wordsBefore(c);
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => patch(`/circuits/${c._id}`, { revision: c.revision, ...(text.trim() !== now ? { destinationText: text.trim() || null } : {}), ...(type !== (c.fedType ?? "") ? { fedType: type || null } : {}), reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
   if (c.destination || !loadIsOpen(c) || !can("records:edit")) return null;
   /* Only a text that a person added can go away again. */
-  const removable = !!now && !c.provenance.destinationText?.cell, ready = !!reason.trim() && text.trim() !== now && (!!text.trim() || removable);
-  const start = () => { setText(now); setReason(lastReason); setOpen(true); };
+  const removable = !!now && !c.provenance.destinationText?.cell, ready = !!reason.trim() && (text.trim() !== now || type !== (c.fedType ?? "")) && (!!text.trim() || removable);
+  const start = () => { setText(now); setType(c.fedType ?? ""); setReason(lastReason); setOpen(true); };
   return <>
-    {now ? <button type="button" aria-label={`Edit load of ${line}`} title="Edit load" onClick={start} className="grid size-9 shrink-0 place-items-center rounded-md text-muted hover:bg-raised hover:text-text"><Pencil aria-hidden className="size-4" /></button>
-      : <Button size="sm" aria-label={`Add load to ${line}`} onClick={start}><Plus aria-hidden />Add load</Button>}
+    {now ? <button type="button" aria-label={`Edit load or panel of ${line}`} title="Edit load or panel" onClick={start} className="grid size-9 shrink-0 place-items-center rounded-md text-muted hover:bg-raised hover:text-text"><Pencil aria-hidden className="size-4" /></button>
+      : <Button size="sm" aria-label={`Add load or panel to ${line}`} onClick={start}><Plus aria-hidden />Add load or panel</Button>}
     <Dialog open={open} onClose={close} title={`What does ${c.source?.equipmentId ?? "this panel"} ${line} feed?`}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(undefined); }}>
-        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput autoFocus required={!removable} value={text} onChange={setText} /></Field>
+        <Field label="What is it?"><FedSelect value={type} onChange={setType} /></Field>
+        <PanelNote show={type === "panel"} />
+        <Field label="Load or panel" hint={LOAD_HINT}><LoadInput autoFocus required={!removable} value={text} onChange={setText} /></Field>
         {(first ?? (now && !removable)) && <p className="text-sm text-muted">The workbook says “{first ?? now}”. That stays on record.</p>}
-        {removable && <p className="text-sm text-muted">Leave the load empty to remove it.</p>}
+        {removable && <p className="text-sm text-muted">Leave the name empty to remove it.</p>}
         <Field label="Reason or evidence"><Input required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. label in the panel, seen on site" /></Field>
         <ErrorNote error={save.error} />
-        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save load</Button></div>
+        <div className="flex flex-wrap justify-end gap-2"><Button onClick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !ready}>Save</Button></div>
       </form>
     </Dialog>
   </>;
@@ -70,16 +75,17 @@ export function EditLoad({ c }: { c: Circuit }) {
 
 /** For a circuit that is not in the workbook, such as one read from a drawing. */
 export function AddCircuit({ panel }: { panel: string }) {
-  const can = useCan(), empty = { feeder: "", load: "", cableType: "", cableSize: "", deviceType: "", rating: "" }, [open, setOpen] = useState(false), [f, setF] = useState(empty), [reason, setReason] = useState("");
-  const bind = (k: keyof typeof empty) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) }), ready = !!f.load.trim() && !!reason.trim();
-  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => post(`/equipment/${encodeURIComponent(panel)}/circuits`, { feederReference: f.feeder.trim() || null, destinationText: f.load.trim(), cableType: f.cableType, cableSize: f.cableSize, deviceType: f.deviceType || null, rating: f.rating, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
+  const can = useCan(), empty = { type: "", feeder: "", load: "", cableType: "", cableSize: "", deviceType: "", rating: "" }, [open, setOpen] = useState(false), [f, setF] = useState(empty), [reason, setReason] = useState("");
+  const bind = (k: keyof typeof empty) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) }), ready = !!f.type && !!f.load.trim() && !!reason.trim();
+  const close = () => { setOpen(false); save.reset(); }, save = useAct(() => post(`/equipment/${encodeURIComponent(panel)}/circuits`, { feederReference: f.feeder.trim() || null, destinationText: f.load.trim(), fedType: f.type || null, cableType: f.cableType, cableSize: f.cableSize, deviceType: f.deviceType || null, rating: f.rating, reason: reason.trim() }), () => { lastReason = reason.trim(); close(); });
   if (!can("records:edit")) return null;
   return <>
     <Button size="sm" onClick={() => { setF(empty); setReason(lastReason); setOpen(true); }}><Plus aria-hidden />Add circuit</Button>
     <Dialog open={open} onClose={close} title={`Add a circuit to ${panel}`} wide>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(undefined); }}>
-        <Field label="Feeder number" hint="As printed on the panel or drawing. Empty if there is none"><Input autoFocus maxLength={60} className="font-mono" {...bind("feeder")} /></Field>
-        <Field label="Load or destination" hint={LOAD_HINT}><LoadInput required value={f.load} onChange={(load) => setF({ ...f, load })} /></Field>
+        <div className="space-y-2 sm:col-span-2"><Field label="What does it feed?"><FedSelect value={f.type} onChange={(type) => setF({ ...f, type })} /></Field><PanelNote show={f.type === "panel"} /></div>
+        <Field label="Feeder number" hint="As printed on the panel or drawing. Empty if there is none"><Input maxLength={60} className="font-mono" {...bind("feeder")} /></Field>
+        <Field label="Load or panel" hint={LOAD_HINT}><LoadInput required value={f.load} onChange={(load) => setF({ ...f, load })} /></Field>
         <Field label="Cable type"><Input maxLength={120} {...bind("cableType")} /></Field>
         <Field label="Cable size" hint="As written, e.g. 4G2,5"><Input maxLength={60} {...bind("cableSize")} /></Field>
         <Field label="Protective device type"><Select {...bind("deviceType")}><option value="">Not known</option>{DEVICE_TYPES.map((d) => <option key={d} value={d}>{d.replaceAll("_", " ")}</option>)}</Select></Field>
@@ -147,7 +153,7 @@ export function TestSummary({ test }: { test: Test | null }) {
 
 const ends = (c: Circuit) => {
   const panel = c.source ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.source.equipmentId, "electrical")}>{c.source.equipmentId}</Link> : <span>Unknown</span>;
-  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <><span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span><EditLoad c={c} /></>;
+  const other = c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <><span className={cn(!c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span>{c.fedType && <Badge>{FED_TYPES[c.fedType]}</Badge>}<EditLoad c={c} /></>;
   return c.assumedSupply || c.incomerRow ? { from: other, to: panel } : { from: panel, to: other };
 };
 const SupplyBadges = ({ c }: { c: Circuit }) => <>

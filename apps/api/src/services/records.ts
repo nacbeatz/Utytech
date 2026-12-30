@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createCircuitSchema, deleteCircuitSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
 import { Cable, Circuit, Connection, Document, Equipment, FaultReport, InsulationTest, Location, MaintenanceRecord, ProtectionDevice, Room, SiteSetting, SourceRecord, t } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
-import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, parseCable, parseProtection, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
+import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, categoryFromId, namesPanel, parseCable, parseProtection, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
 import { audit, type Actor } from "./audit.ts";
 
 export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -119,7 +119,7 @@ export async function circuits(filter: any, o: { limit?: number; skip?: number; 
   const e = by(eq), k = by(cables), p = by(protections), s = by(sources);
   const end = (id: any) => { const d = id && e.get(String(id)); return d ? { _id: d._id, equipmentId: d.equipmentId, category: d.category, location: d.location, locationVerified: d.locationVerified } : null; };
   return list.map((c) => ({
-    ...c, standby: c.destinationEquipmentId ? [e.get(String(c.sourceEquipmentId))?.equipmentId ?? "", ...(e.get(String(c.sourceEquipmentId))?.aliases ?? [])].some((n) => STANDBY_PANEL.test(n)) : c.kind === "incomer" && STANDBY_INLET.test(String(c.destinationText ?? "")), documentedSupply: linked.has(String(c._id)), supplyBasis: linked.get(String(c._id))?.basis ?? null, assumedSupply: !linked.has(String(c._id)) && c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? "")), incomerRow: c.kind === "incomer" && !c.destinationEquipmentId && INCOMER_ROW.test(String(c.destinationText ?? "")), source: end(linked.get(String(c._id))?.sourceEquipmentId ?? c.sourceEquipmentId), destination: end(linked.get(String(c._id))?.destinationEquipmentId ?? c.destinationEquipmentId), cable: k.get(String(c.cableId)) ?? null, protection: p.get(String(c.protectionDeviceId)) ?? null,
+    ...c, feedsPanel: c.fedType ? c.fedType === "panel" : namesPanel(c.destinationText as string | null), standby: c.destinationEquipmentId ? [e.get(String(c.sourceEquipmentId))?.equipmentId ?? "", ...(e.get(String(c.sourceEquipmentId))?.aliases ?? [])].some((n) => STANDBY_PANEL.test(n)) : c.kind === "incomer" && STANDBY_INLET.test(String(c.destinationText ?? "")), documentedSupply: linked.has(String(c._id)), supplyBasis: linked.get(String(c._id))?.basis ?? null, assumedSupply: !linked.has(String(c._id)) && c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? "")), incomerRow: c.kind === "incomer" && !c.destinationEquipmentId && INCOMER_ROW.test(String(c.destinationText ?? "")), source: end(linked.get(String(c._id))?.sourceEquipmentId ?? c.sourceEquipmentId), destination: end(linked.get(String(c._id))?.destinationEquipmentId ?? c.destinationEquipmentId), cable: k.get(String(c.cableId)) ?? null, protection: p.get(String(c.protectionDeviceId)) ?? null,
     latestTest: tests.find((x) => x.circuitId.equals(c._id)) ?? null, testCount: tests.filter((x) => x.circuitId.equals(c._id)).length, sourceRecord: s.get(String(c.sourceRecordIds.at(-1))) ?? null,
   }));
 }
@@ -128,7 +128,7 @@ export async function listCircuits(q: { q?: string; flag?: string; test?: string
   const filter: any = { ...scope };
   if (q.flag) filter.flags = q.flag;
   if (q.test) filter._id = t({ $in: await InsulationTest.distinct("circuitId", q.test === "nok" ? { recordedResult: "NOK" } : testNeedsReview()) });
-  if (q.q) filter.$or = [{ feederReference: like(q.q) }, { destinationText: like(q.q) }];
+  if (q.q) filter.$or = [{ feederReference: like(q.q) }, { destinationText: like(q.q) }, { fedType: like(q.q) }];
   const [items, total] = await Promise.all([circuits(filter, { limit: q.limit, skip: (q.page - 1) * q.limit, sort: Object.keys(scope).length ? undefined : { _id: 1 } }), Circuit.countDocuments(filter)]);
   return { items, total, page: q.page, limit: q.limit };
 }
@@ -189,7 +189,7 @@ export async function search(q: string, limit: number) {
   const [exactEq, partialEq, exactC, partialC, cableIds] = await Promise.all([
     Equipment.find({ ...live, $or: [{ key }, { aliasKeys: key }] }).select(summaryFields).populate("locationId", PLACE).lean(),
     Equipment.find({ ...live, $or: [{ equipmentId: rx }, { aliases: rx }, { name: rx }, { description: rx }, { locationId: t({ $in: locIds }) }, { roomId: t({ $in: made.map((r) => r._id) }) }] }).select(summaryFields).populate("locationId", PLACE).limit(limit * 3).lean(),
-    circuits({ feederTokens: key }, { limit }), circuits({ $or: [{ feederReference: rx }, { destinationText: rx }] }, { limit: limit * 2 }),
+    circuits({ feederTokens: key }, { limit }), circuits({ $or: [{ feederReference: rx }, { destinationText: rx }, { fedType: rx }] }, { limit: limit * 2 }),
     Cable.find({ searchKey: like(q) }).select("circuitId").limit(limit).lean(),
   ]);
   const byCable = cableIds.length ? await circuits({ _id: t({ $in: cableIds.map((c) => c.circuitId) }) }, { limit }) : [];
@@ -425,6 +425,14 @@ function loadKind(text: string | null) {
 }
 /** Registered equipment with exactly this identifier. */
 const named = async (x: string | null, session: ClientSession) => x ? await Equipment.findOne({ ...live, $or: [{ key: idKey(x) }, { aliasKeys: idKey(x) }] }).select("_id").session(session).lean() : null;
+/** A panel that a circuit feeds and that is not registered yet. Its place is unknown until someone records it. */
+async function registerPanel(name: string, who: Actor, reason: string, session: ClientSession) {
+  if (name.length > 120) throw new HttpError(400, "invalid_input", "Give the panel its identifier, at most 120 characters");
+  await freeName(idKey(name), null);
+  const [e] = await Equipment.create([{ equipmentId: name, key: idKey(name), looseKey: looseKey(name), category: categoryFromId(name), provenance: { category: { raw: name, cell: null, sourceRecordId: null, status: "needs_review", note: "Inferred from the identifier" } } }] as any, { session });
+  await audit(who, { action: "equipment.create", entity: "equipment", entityId: e!._id, reason, changes: { equipmentId: name } }, session);
+  return e!;
+}
 /** A feeder number stands once on a panel. */
 async function freeFeeder(panel: Types.ObjectId, f: string | null, self: Types.ObjectId | null, session: ClientSession) {
   const key = f && idKey(f); if (!key) return;
@@ -437,7 +445,7 @@ export async function createCircuit(panel: Types.ObjectId, b: z.output<typeof cr
   let id = "";
   await withTransaction(async (session) => {
     const source = await Equipment.findOne({ _id: panel, ...live }).select("key").session(session).lean(); if (!source) throw notFound("Equipment");
-    const { kind, flags: said } = loadKind(b.destinationText), dest = await named(b.destinationText, session), by = (raw: string | null = null, read = true) => ({ ...manual(who, b.reason, null), raw, ...(read ? {} : { status: "needs_review" }) });
+    const { kind, flags: said } = loadKind(b.destinationText), dest = await named(b.destinationText, session) ?? (b.fedType === "panel" && kind === "load" ? await registerPanel(b.destinationText, who, b.reason, session) : null), by = (raw: string | null = null, read = true) => ({ ...manual(who, b.reason, null), raw, ...(read ? {} : { status: "needs_review" }) });
     if (dest?._id.equals(panel)) throw new HttpError(400, "invalid_input", "A circuit cannot feed its own source");
     await freeFeeder(panel, b.feederReference, null, session);
     const base = b.feederReference ? `circuit:${source.key}|${idKey(b.feederReference)}` : `circuit:${source.key}||${idKey(b.destinationText)}`; let n = 1;
@@ -445,7 +453,7 @@ export async function createCircuit(panel: Types.ObjectId, b: z.output<typeof cr
     const cable = parseCable(b.cableType, b.cableSize), rating = parseProtection(b.rating, null, null), k = cable.value!, p = rating.value!;
     const last = await Circuit.findOne({ sourceEquipmentId: panel }).sort({ sheetOrder: -1 }).select("sheetOrder").session(session).lean();
     const [made] = await Circuit.create([{
-      recordKey: `${base}#${n}`, sourceEquipmentId: panel, destinationEquipmentId: dest?._id ?? null, feederReference: b.feederReference, feederTokens: b.feederReference ? feederTokens(b.feederReference) : [], destinationText: b.destinationText, kind, sheetOrder: (last?.sheetOrder ?? 0) + 1,
+      recordKey: `${base}#${n}`, sourceEquipmentId: panel, destinationEquipmentId: dest?._id ?? null, feederReference: b.feederReference, feederTokens: b.feederReference ? feederTokens(b.feederReference) : [], destinationText: b.destinationText, kind, fedType: kind === "load" ? b.fedType : null, sheetOrder: (last?.sheetOrder ?? 0) + 1,
       flags: [...said, ...cable.flags, ...rating.flags, ...(b.feederReference ? [] : ["no_feeder_reference"])], provenance: { destinationText: by(), ...(b.feederReference ? { feederReference: by() } : {}) },
     }], { session });
     id = String(made!._id); const refs: any = {};
@@ -493,6 +501,13 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
       set.flags = [...before.flags.filter((x: string) => x !== "no_destination_recorded" && x !== "marked_cancelled"), ...said];
       set["provenance.destinationText"] = text ? manual(who, b.reason, entered) : null;
       changes.destinationText = { before: before.destinationText, after: text };
+    }
+    if (b.fedType !== undefined || set.kind) {
+      const kind = set.kind ?? before.kind, type = kind === "load" ? b.fedType !== undefined ? b.fedType : before.fedType ?? null : null, text = set.destinationText !== undefined ? set.destinationText : before.destinationText;
+      if (b.fedType && (kind !== "load" || (!before.destinationEquipmentId && SUPPLY_SOURCE.test(text ?? "")))) throw new HttpError(400, "invalid_input", "Only a circuit with a load can be marked as a load or a panel");
+      if (type !== (before.fedType ?? null)) { set.fedType = type; changes.fedType = { before: before.fedType ?? null, after: type }; }
+      const goes = b.destinationEquipmentId !== undefined ? b.destinationEquipmentId : before.destinationEquipmentId;
+      if (type === "panel" && !goes && input.destinationEquipmentId === undefined && (b.fedType || set.destinationText)) b.destinationEquipmentId = String((await named(text, session) ?? await registerPanel(text, who, b.reason, session))._id);
     }
     if (b.destinationEquipmentId !== undefined && String(before.destinationEquipmentId) !== String(b.destinationEquipmentId)) {
       if (b.destinationEquipmentId) {

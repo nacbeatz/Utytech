@@ -11,7 +11,7 @@ import { CircuitDrawer } from "./circuit-drawer.tsx";
 /** `loads`: circuits whose other end is not registered as equipment. Upstream these are assumed supplies. */
 interface Graph { root: { _id: string; equipmentId: string; category: string }; truncated: boolean; equipment: (EquipmentSummary & { level: number })[]; circuits: Circuit[]; loads: Circuit[]; outgoingCount: number }
 interface Feeder { id: string; text: string; label: string }
-type PanelNode = Node<{ label: string; category: string; focus: boolean; load: boolean; supply: boolean; note: string | null; narrow: boolean; stacked: boolean; feeders: Feeder[]; open: (id: string) => void }, "panel">;
+type PanelNode = Node<{ label: string; category: string; focus: boolean; load: boolean; end: boolean; supply: boolean; note: string | null; narrow: boolean; stacked: boolean; feeders: Feeder[]; open: (id: string) => void }, "panel">;
 
 const WIDTH = 264, LINE = 24, INDENT = 28;
 /** Name and feeder share a line when both fit; identifiers are never cut off. */
@@ -25,9 +25,9 @@ const nameLines = (name: string) => {
 const heightOf = (name: string, f: Feeder[], note?: string | null) => 14 + LINE * (nameLines(name) + (note || !fits(name, f) ? f.length : 0) + (note ? 1 : 0));
 
 const Panel = ({ data: d }: NodeProps<PanelNode>) => (
-  <div style={{ width: WIDTH, minHeight: heightOf(d.label, d.feeders, d.note) }} className={cn("flex rounded-md border-2 bg-card px-3 py-1 text-left", d.stacked ? "flex-col justify-center" : "items-center justify-between gap-2", d.focus ? "border-accent bg-raised" : "border-line", d.load && "border-dashed bg-bg", d.load && !d.supply && "border-ok-text")}>
+  <div style={{ width: WIDTH, minHeight: heightOf(d.label, d.feeders, d.note) }} className={cn("flex rounded-md border-2 bg-card px-3 py-1 text-left", d.stacked ? "flex-col justify-center" : "items-center justify-between gap-2", d.focus ? "border-accent bg-raised" : "border-line", d.load && "border-dashed bg-bg", d.end && "border-ok-text")}>
     {!d.supply && <Handle type="target" position={Position.Left} className="!bg-muted" />}
-    <button type="button" title={d.load ? "Not registered as equipment" : d.category} className={cn("id text-left text-sm leading-6 [overflow-wrap:anywhere] hover:text-accent", d.load && "font-normal", d.load && !d.supply && "text-ok-text")}>{d.label}</button>
+    <button type="button" title={d.load ? "Not registered as equipment" : d.category} className={cn("id text-left text-sm leading-6 [overflow-wrap:anywhere] hover:text-accent", d.load && "font-normal", d.end && "text-ok-text")}>{d.label}</button>
     {d.feeders.map((f) => <button key={f.id} type="button" aria-label={f.label} onClick={(e) => { e.stopPropagation(); d.open(f.id); }} className="w-fit whitespace-nowrap font-mono text-xs leading-6 text-accent hover:underline">{f.text}</button>)}
     {d.note && <span className={cn("text-xs leading-6", d.load ? "text-warn-text" : "text-muted")}>{d.note}</span>}
     {(!d.load || d.supply) && <Handle type="source" position={d.narrow ? Position.Bottom : Position.Right} style={d.narrow ? { left: INDENT / 2 } : undefined} className="!bg-muted" />}
@@ -41,10 +41,10 @@ const nodeTypes = { panel: Panel };
  */
 function layout(up: Graph | undefined, down: Graph | undefined, narrow: boolean, open: (id: string) => void) {
   const g = up ?? down; if (!g) return { nodes: [], edges: [], width: 0, height: 0 };
-  const known = new Map<string, { name: string; category: string; at: number; load?: number; note?: string | null }>([[g.root._id, { name: g.root.equipmentId, category: g.root.category, at: 0 }]]);
+  const known = new Map<string, { name: string; category: string; at: number; load?: number; end?: boolean; note?: string | null }>([[g.root._id, { name: g.root.equipmentId, category: g.root.category, at: 0 }]]);
   for (const [graph, sign] of [[up, -1], [down, 1]] as const) for (const e of graph?.equipment ?? []) if (!known.has(e._id)) known.set(e._id, { name: e.equipmentId, category: e.category, at: sign * e.level });
   // Such a circuit has no equipment record behind it, so its own id and its text from the workbook stand in for one.
-  const loads = (down?.loads ?? []).map((c, i): Circuit => { const text = c.destinationText ?? "No destination recorded"; known.set(c._id, { name: text, category: "", at: 1, load: i + 1 }); return { ...c, destination: { ...c.source!, _id: c._id, equipmentId: text, location: null } }; });
+  const loads = (down?.loads ?? []).map((c, i): Circuit => { const text = c.destinationText ?? "No destination recorded"; known.set(c._id, { name: text, category: "", at: 1, load: i + 1, end: !c.feedsPanel }); return { ...c, destination: { ...c.source!, _id: c._id, equipmentId: text, location: null } }; });
   const supplies = (up?.loads ?? []).map((c, i): Circuit => { const text = c.destinationText ?? "Unknown"; known.set(c._id, { name: text, category: "", at: -1, load: i + 1, note: c.verificationStatus === "verified" ? null : "Supply not verified" }); return { ...c, source: { ...c.source!, _id: c._id, equipmentId: text, location: null }, destination: c.source }; });
   const circuits = [...new Map([...(up?.circuits ?? []), ...(down?.circuits ?? []), ...loads, ...supplies].map((c) => [c._id, c])).values()].filter((c) => c.source && c.destination && known.has(c.source._id) && known.has(c.destination._id));
 
@@ -73,7 +73,7 @@ function layout(up: Graph | undefined, down: Graph | undefined, narrow: boolean,
   const total = (ids: string[]) => ids.reduce((a, n) => a + size(n), 0);
   for (const ids of columns.values()) { let y = narrow ? 0 : -total(ids) / 2; for (const n of ids) { position.set(n, { x: narrow ? (known.get(n)!.at - first) * INDENT : known.get(n)!.at * COL, y }); y += size(n); } }
 
-  const nodes = order.map((n): PanelNode => { const k = known.get(n)!, f = feeders.get(n) ?? []; return { id: n, type: "panel", position: position.get(n)!, data: { label: k.name, category: k.category, focus: n === g.root._id, load: !!k.load, supply: !!k.load && k.at < 0, note: k.note ?? null, narrow, stacked: !!k.note || !fits(k.name, f), feeders: f, open } }; });
+  const nodes = order.map((n): PanelNode => { const k = known.get(n)!, f = feeders.get(n) ?? []; return { id: n, type: "panel", position: position.get(n)!, data: { label: k.name, category: k.category, focus: n === g.root._id, load: !!k.load, end: !!k.end, supply: !!k.load && k.at < 0, note: k.note ?? null, narrow, stacked: !!k.note || !fits(k.name, f), feeders: f, open } }; });
   // Each supplying panel gets its own vertical line, so branches of different panels stay apart.
   const lane = new Map<number, string[]>();
   for (const c of circuits) { const at = known.get(c.source!._id)!.at, l = lane.get(at) ?? []; if (!l.includes(c.source!._id)) lane.set(at, [...l, c.source!._id]); }
@@ -112,7 +112,7 @@ export function Network({ id, onEquipment, onCircuit }: { id: string; onEquipmen
             zoomOnScroll={false} preventScrolling={false} panOnDrag={!narrow || partial || zoomed} onMoveEnd={(_, v) => setZoomed(Math.abs(v.zoom - scale) > 0.03)}
             onNodeClick={(_, n) => n.data.load ? onCircuit(n.id) : onEquipment(n.data.label)} onEdgeClick={(_, e) => onCircuit(e.id)}><Background gap={24} />{(!narrow || partial) && <Controls showInteractive={false} position="bottom-center" orientation="horizontal" />}</ReactFlow>}
         </div>)}
-      {edges.length > 0 && <p className="text-xs text-muted">Select a panel to move to it, or its feeder number to open that circuit.{partial && " Drag to see the rest."}{down.data.loads.length + up.data.loads.length > 0 && " Dashed boxes are not registered as equipment."}{down.data.loads.length > 0 && " Green boxes are loads. The colour does not mean that they are switched on."}{up.data.loads.some((c) => c.verificationStatus !== "verified") && " Boxes marked “Supply not verified” are placed on the supply side because of their name in the workbook."}{[...up.data.circuits, ...down.data.circuits].some((c) => c.documentedSupply && c.verificationStatus !== "verified") && " Transformers and generators are linked to their panels by the register and serial number, or by the site owner. Not verified on site."}{edges.some((e) => e.markerStart && e.markerEnd) && " A line with two arrowheads means the workbook records a circuit each way: → leaves that panel, ← arrives at it."}{edges.some((e) => e.style?.strokeDasharray) && " Dashed lines come from the spare transformer, which feeds a panel when its own transformer fails."}{hidden > 0 && ` ${num(hidden)} outgoing ${hidden === 1 ? "row is" : "rows are"} not drawn, such as spares and rows without a destination. The list of outgoing circuits has them all.`}</p>}
+      {edges.length > 0 && <p className="text-xs text-muted">Select a panel to move to it, or its feeder number to open that circuit.{partial && " Drag to see the rest."}{down.data.loads.length + up.data.loads.length > 0 && " Dashed boxes are not registered as equipment."}{down.data.loads.some((c) => !c.feedsPanel) && " Green boxes are end loads, such as fans, motors and lighting. The colour does not mean that they are switched on."}{down.data.loads.some((c) => c.feedsPanel) && " Dashed boxes that are not green are panels."}{up.data.loads.some((c) => c.verificationStatus !== "verified") && " Boxes marked “Supply not verified” are placed on the supply side because of their name in the workbook."}{[...up.data.circuits, ...down.data.circuits].some((c) => c.documentedSupply && c.verificationStatus !== "verified") && " Transformers and generators are linked to their panels by the register and serial number, or by the site owner. Not verified on site."}{edges.some((e) => e.markerStart && e.markerEnd) && " A line with two arrowheads means the workbook records a circuit each way: → leaves that panel, ← arrives at it."}{edges.some((e) => e.style?.strokeDasharray) && " Dashed lines come from the spare transformer, which feeds a panel when its own transformer fails."}{hidden > 0 && ` ${num(hidden)} outgoing ${hidden === 1 ? "row is" : "rows are"} not drawn, such as spares and rows without a destination. The list of outgoing circuits has them all.`}</p>}
     </div>
   );
 }
