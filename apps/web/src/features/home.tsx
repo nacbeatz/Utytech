@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Search, Share2, Wrench } from "lucide-react";
+import { Search } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Circuit, CircuitFull, EquipmentSummary, Page } from "@/services/api.ts";
 import { cableText, date, num, testValue } from "@/services/format.ts";
@@ -19,16 +19,14 @@ export function SearchBox({ initial = "", autoFocus }: { initial?: string; autoF
 interface Dash { equipment: number; circuits: number; connections: number; missingLocations: number; unverifiedLocations: number; tests: number; testsNeedingReview: number; openMaintenanceIssues: number; categories: { category: string; count: number }[]; unlinkedDestinations: number; possibleDuplicates: { _id: string; equipmentId: string }[][]; pendingDocuments: number }
 function SiteCard() {
   const { data, error } = useGet<SiteMap>("/locations/map"), go = useNavigate();
-  return <Card className={cn("mt-6")}><CardTitle>Site in 3D</CardTitle><p className="mb-3 text-sm text-muted">Choose buildings and levels at the top right to see only those. Select a name or a square in the picture to open it.</p><ErrorNote error={error} />{data ? <SiteModel map={data} onPick={(s) => go(spotUrl(s))} /> : !error && <Loading />}</Card>;
+  return <Card className={cn("mt-6")}>{data ? <SiteModel title="Site in 3D" sub="Choose buildings and levels above the picture to see only those. Select a name or a square in the picture to open it." map={data} onPick={(s) => go(spotUrl(s))} /> : <><CardTitle>Site in 3D</CardTitle><ErrorNote error={error} />{!error && <Loading />}</>}</Card>;
 }
 export function DashboardPage() {
   const { data: d, error } = useGet<Dash>("/dashboard"), can = useCan();
-  const actions = [["/equipment", Search, "Find equipment"], ["/network", Share2, "Explore network"], ["/faults", Wrench, can("reports:write") ? "Start fault investigation" : "Fault investigation"], ["/documents", FileText, "View documents"]] as const;
   return (
     <>
       <PageTitle sub="Search by anything printed on a panel, a cable or a drawing.">Find it, see what feeds it</PageTitle>
       <SearchBox />
-      <nav aria-label="Quick actions" className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{actions.map(([to, Icon, label]) => <Link key={to} to={to} className={buttonClass({ className: "h-auto justify-start py-2 text-left" })}><Icon aria-hidden />{label}</Link>)}</nav>
       <SiteCard />
       <ErrorNote error={error} />
       {!d ? <Loading /> : <div className="mt-6 grid items-start gap-4 lg:grid-cols-[3fr_2fr]">

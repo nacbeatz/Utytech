@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Move, Pencil, Plus, Rotate3d, RotateCcw, RotateCw, Maximize, type LucideIcon } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -23,9 +24,9 @@ const clear = (g: THREE.Group) => { g.traverse((o) => { const m = o as THREE.Mes
 
 const number = (l: Label) => l.position ? <span className="mr-1 rounded-sm bg-raised px-0.5 text-muted">{l.position}</span> : null;
 
-export default function SiteScene({ map, focus, spot, menu, onPick, onEdit }: { map: SiteMap; focus?: string; spot?: Spot; /** The page's own list of buildings, in place of the one here. */ menu?: ReactNode; onPick: (s: Spot) => void; /** Given to people who may change records. */ onEdit?: (id: string) => void }) {
+export default function SiteScene({ map, focus, spot, bar, sites = false, onPick, onEdit }: { map: SiteMap; focus?: string; spot?: Spot; /** Beside the heading: the place for the lists. */ bar: HTMLElement | null; /** Whether to offer the list of buildings. Otherwise the page has its own. */ sites?: boolean; onPick: (s: Spot) => void; /** Given to people who may change records. */ onEdit?: (id: string) => void }) {
   const [editing, setEditing] = useState(false), change = useRef<((id: string) => void) | null>(null); change.current = editing && onEdit ? onEdit : null;
-  const host = useRef<HTMLDivElement>(null), /** Names stay clear of the menu buttons. */ menus = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), labelEls = useRef(new Map<string, HTMLElement>()), labels = useRef<Label[]>([]), pick = useRef(onPick), light = useTheme((s) => s.light);
+  const host = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), labelEls = useRef(new Map<string, HTMLElement>()), labels = useRef<Label[]>([]), pick = useRef(onPick), light = useTheme((s) => s.light);
   const [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const { compass, heading, name, full } = useDirections(), dial = useRef<SVGGElement>(null), bearing = useRef(0), names = useRef(full); names.current = full; bearing.current = compass ? wallBearing("front", heading!) : 0;
   pick.current = onPick;
@@ -69,7 +70,7 @@ export default function SiteScene({ map, focus, spot, menu, onPick, onEdit }: { 
       // The dial turns with the model. Its top is north, or the front wall.
       const fx = controls.target.x - camera.position.x, fz = controls.target.z - camera.position.z, angle = THREE.MathUtils.radToDeg(Math.atan2(-fz, fx)) - bearing.current;
       if (dial.current) { dial.current.setAttribute("transform", `rotate(${angle})`); for (const t of dial.current.querySelectorAll("text")) t.setAttribute("transform", `rotate(${-angle} ${t.getAttribute("x")} ${t.getAttribute("y")})`); }
-      const w = el.clientWidth, h = el.clientHeight, taken: [number, number, number, number][] = [[0, h - 76, 76, h], [w - (menus.current?.offsetWidth ?? 0) - 12, 0, w, 56]], v = new THREE.Vector3();
+      const w = el.clientWidth, h = el.clientHeight, taken: [number, number, number, number][] = [[0, h - 76, 76, h]], v = new THREE.Vector3();
       for (const l of labels.current) {
         const tag = labelEls.current.get(l.id); if (!tag) continue;
         v.copy(l.at).project(camera); const tw = tag.offsetWidth, th = tag.offsetHeight, room = !l.span || l.span * h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.distanceTo(l.at)) > tw * 0.7, inside = room && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.2;
@@ -188,14 +189,13 @@ export default function SiteScene({ map, focus, spot, menu, onPick, onEdit }: { 
   const zoom = (f: number) => { const s = stage.current; if (!s) return; const d = s.camera.position.clone().sub(s.controls.target); s.camera.position.copy(s.controls.target).addScaledVector(d, THREE.MathUtils.clamp(d.length() * f, 12, FAR) / d.length()); s.controls.update(); s.draw(); };
   const turn = (a: number) => { const s = stage.current; if (!s) return; s.camera.position.sub(s.controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), a).add(s.controls.target); s.controls.update(); s.draw(); };
 
-  if (failed) return <div className="space-y-3">{menu}<Notice>This browser cannot show the 3D model. The Locations page has the same information as a table.</Notice></div>;
+  if (failed) return <Notice>This browser cannot show the 3D model. The Locations page has the same information as a table.</Notice>;
   const floorButton = (on: boolean) => cn("min-h-11 min-w-12 rounded-md border bg-card px-2 font-mono sm:px-3 text-sm font-medium hover:bg-raised", on && "border-accent bg-raised text-accent");
   /** Beside the arrows, equally wide so that they stay in the middle. Below them where there is no room. */
   const side = (on: boolean) => cn(floorButton(on), "order-1 flex w-31 items-center justify-center gap-2 font-sans @xl:order-none");
   const tool = (label: string, Icon: LucideIcon, go: () => void, shape: string) => <button type="button" aria-label={label} title={label} onClick={go} className={cn("relative grid min-h-11 w-11 place-items-center bg-card hover:bg-raised focus-visible:z-10", shape)}><Icon aria-hidden className="size-4" /></button>;
   return (
     <div>
-      <div className="relative">
       <div ref={host} role="group" aria-label="3D model of the buildings" data-testid="site-model" data-ready={ready} className="relative h-96 overflow-hidden rounded-md border bg-bg sm:h-[max(32rem,min(70dvh,52rem))]">
         {labels.current.map((l) => l.building
           ? <button key={l.id} type="button" ref={(e) => { if (e) labelEls.current.set(l.id, e); else labelEls.current.delete(l.id); }} aria-label={`3D model: ${l.full ?? l.text}`} title={l.full} onClick={() => onPick({ building: l.building! })} className="absolute left-0 top-0 min-h-6 whitespace-nowrap rounded border bg-card/90 px-1.5 text-xs font-semibold hover:border-accent hover:text-accent"><Name short={l.text} full={l.full} /></button>
@@ -207,10 +207,10 @@ export default function SiteScene({ map, focus, spot, menu, onPick, onEdit }: { 
           {(compass ? ["N", "E", "S", "W"] : ["F", "L", "B", "R"]).map((l, i) => { const x = [0, 21, 0, -21][i], y = [-21, 0, 21, 0][i]; return <text key={l} x={x} y={y} textAnchor="middle" dominantBaseline="central" className={cn("text-[11px] font-semibold", i ? "fill-muted" : "fill-accent")}>{l}</text>; })}</g></svg>
         {tip && <div className="pointer-events-none absolute z-10 max-w-56 rounded border bg-card px-2 py-1 text-xs shadow-lg" style={{ left: Math.max(4, Math.min(tip.x + 12, (host.current?.clientWidth ?? 0) - 228)), top: tip.y > 60 ? tip.y - 44 : tip.y + 16 }}>{tip.text}</div>}
       </div>
-      <div ref={menus} className="absolute right-2 top-2 z-20 flex gap-1">
-        {menu ?? <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
+      {bar && createPortal(<>
+        {sites && <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
         <Choose label="Levels" all="All levels" many="levels" options={floors.map((l) => ({ value: l, text: levelName(l) }))} chosen={wanted} onChange={setPressed} />
-      </div></div>
+      </>, bar)}
       <div className="@container mt-3"><div role="group" aria-label="Move the model" className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3 @xl:gap-x-4">
         <button type="button" aria-pressed={moving} onClick={() => setMoving(!moving)} className={side(moving)}>{moving ? <Move aria-hidden className="size-4" /> : <Rotate3d aria-hidden className="size-4" />}{moving ? "Drag moves" : "Drag turns"}</button>
         <div className="flex w-full items-stretch justify-center gap-3 @xl:w-auto">
