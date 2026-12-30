@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircuitBoard, DoorOpen, FileText, Home, LogOut, MapPin, Menu, Moon, Search, Settings, Share2, Sun, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { CircuitBoard, DoorOpen, FileText, Home, LogOut, MapPin, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Share2, Sun, Upload, Wrench, type LucideIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { changePasswordSchema, loginSchema } from "@utilitytech/shared/schemas";
@@ -19,23 +19,27 @@ import { RoomsPage } from "@/features/rooms.tsx";
 import { NetworkPage } from "@/features/network.tsx";
 
 const NAV: [string, string, LucideIcon, Permission?][] = [["/", "Dashboard", Home], ["/equipment", "Equipment", Search], ["/locations", "Locations", MapPin], ["/rooms", "Zones & Rooms", DoorOpen], ["/network", "Network", Share2], ["/faults", "Faults", Wrench], ["/documents", "Documents", FileText], ["/circuits", "Circuits", CircuitBoard], ["/imports", "Imports", Upload, "imports:read"], ["/admin", "Administration", Settings, "users:manage"]];
-const Links = ({ onGo }: { onGo?: () => void }) => { const can = useCan(); return <ul className="space-y-1">{NAV.filter(([, , , p]) => !p || can(p)).map(([to, label, Icon]) => <li key={to}><NavLink to={to} end={to === "/"} onClick={onGo} className={({ isActive }) => cn("flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted hover:bg-raised hover:text-text", isActive && "bg-raised text-text")}><Icon aria-hidden className="size-5" />{label}</NavLink></li>)}</ul>; };
+/** `narrow` shows only the icons. The names stay for screen readers and as a tip under the pointer. */
+const Links = ({ onGo, narrow }: { onGo?: () => void; narrow?: boolean }) => { const can = useCan(); return <ul className="space-y-1">{NAV.filter(([, , , p]) => !p || can(p)).map(([to, label, Icon]) => <li key={to}><NavLink to={to} end={to === "/"} title={narrow ? label : undefined} onClick={onGo} className={({ isActive }) => cn("flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted hover:bg-raised hover:text-text", narrow && "justify-center px-0", isActive && "bg-raised text-text")}><Icon aria-hidden className="size-5 shrink-0" /><span className={cn(narrow && "sr-only")}>{label}</span></NavLink></li>)}</ul>; };
 
-function Account() {
+function Account({ narrow }: { narrow?: boolean }) {
   const { data: me } = useMe(), qc = useQueryClient(), { light, toggle } = useTheme(), form = useForm({ resolver: zodResolver(changePasswordSchema) as any, defaultValues: { currentPassword: "", newPassword: "" } });
   const out = useAct(() => post("/auth/logout"), () => { qc.clear(); location.assign("/"); }), change = useAct((v: any) => post("/auth/change-password", v), () => form.reset());
+  const mode = light ? "Dark mode" : "Light mode", icon = "w-11 px-0";
+  if (narrow) return <div className="flex flex-col items-center gap-2 border-t pt-4"><Button aria-label={mode} title={mode} className={icon} onClick={toggle}>{light ? <Moon /> : <Sun />}</Button><Button aria-label="Sign out" title="Sign out" className={icon} onClick={() => out.mutate(undefined)}><LogOut /></Button></div>;
   return <div className="space-y-3 border-t pt-4 text-sm"><p><span className="block font-medium">{me?.name}</span><span className="capitalize text-muted">{me?.role}</span></p>
     <More title="Change password"><form className="space-y-3" onSubmit={form.handleSubmit((v) => change.mutate(v))} noValidate><Field label="Current password"><Input type="password" autoComplete="current-password" {...form.register("currentPassword")} /></Field><Field label="New password" error={form.formState.errors.newPassword?.message}><Input type="password" autoComplete="new-password" {...form.register("newPassword")} /></Field><ErrorNote error={change.error} />{change.isSuccess && <p role="status" className="text-ok-text">Password changed. Other sessions were signed out.</p>}<Button type="submit" size="sm">Change password</Button></form></More>
-    <div className="flex flex-wrap gap-2"><Button size="sm" onClick={toggle}>{light ? <Moon /> : <Sun />}{light ? "Dark mode" : "Light mode"}</Button><Button size="sm" onClick={() => out.mutate(undefined)}><LogOut />Sign out</Button></div></div>;
+    <div className="flex flex-wrap gap-2"><Button size="sm" onClick={toggle}>{light ? <Moon /> : <Sun />}{mode}</Button><Button size="sm" onClick={() => out.mutate(undefined)}><LogOut />Sign out</Button></div></div>;
 }
-const Brand = () => <span className="flex items-center gap-2 text-lg font-semibold tracking-tight"><img src="/icon.svg" alt="" className="size-8" />UtilityTech</span>;
+const Brand = ({ narrow }: { narrow?: boolean }) => <span className="flex items-center gap-2 text-lg font-semibold tracking-tight"><img src="/icon.svg" alt="" className="size-8" /><span className={cn(narrow && "sr-only")}>UtilityTech</span></span>;
 
 function Shell() {
-  const [menu, setMenu] = useState(false), { pathname } = useLocation();
+  const [menu, setMenu] = useState(false), [narrow, setNarrow] = useState(() => localStorage.getItem("ut-menu") === "narrow"), { pathname } = useLocation();
+  const fold = () => { localStorage.setItem("ut-menu", narrow ? "wide" : "narrow"); setNarrow(!narrow); }, foldLabel = narrow ? "Expand menu" : "Collapse menu";
   return (
-    <div className="lg:grid lg:min-h-dvh lg:grid-cols-[15rem_1fr]">
+    <div className={cn("lg:grid lg:min-h-dvh", narrow ? "lg:grid-cols-[4.75rem_1fr]" : "lg:grid-cols-[15rem_1fr]")}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-3">Skip to content</a>
-      <aside className="sticky top-0 hidden h-dvh flex-col justify-between gap-6 overflow-y-auto border-r p-4 lg:flex"><div className="space-y-6"><Brand /><nav aria-label="Main"><Links /></nav></div><Account /></aside>
+      <aside className="sticky top-0 hidden h-dvh flex-col justify-between gap-6 overflow-y-auto border-r p-4 lg:flex"><div className="space-y-6"><div className={cn("flex items-center justify-between gap-2", narrow && "flex-col")}><Brand narrow={narrow} /><Button variant="ghost" aria-label={foldLabel} title={foldLabel} className="w-11 px-0" onClick={fold}>{narrow ? <PanelLeftOpen /> : <PanelLeftClose />}</Button></div><nav aria-label="Main"><Links narrow={narrow} /></nav></div><Account narrow={narrow} /></aside>
       <div className="min-w-0">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-bg px-4 py-2 lg:hidden"><Brand /><Button variant="outline" aria-label="Open menu" className="px-3" onClick={() => setMenu(true)}><Menu /></Button></header>
         <main id="main" key={pathname} className="w-full px-3 py-5 sm:px-6 lg:py-8"><Outlet /></main>

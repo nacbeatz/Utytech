@@ -408,3 +408,17 @@ for (const width of [320, 1280]) test(`make a room, put panels in it by number, 
   // A panel from elsewhere comes along with its place.
   await side.getByRole("button", { name: /^Add a panel/ }).click(); await box.getByLabel("Panel").selectOption({ label: "UT-DPG.3" }); await expect(box).toContainText("Moves it to Furnace building 20, zone A2-1"); await expect(position).toHaveValue("2"); await box.getByRole("button", { name: "Cancel" }).click(); await noOverflow(page); await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/rooms?building=F20"); await expect(page.getByRole("link", { name })).toBeVisible(); await expect(page.getByRole("button", { name: /^Add |^Edit|^Make / })).toHaveCount(0); await expect(page.getByRole("region", { name: `Front wall of ${name}` })).toHaveCount(0);
 });
+
+test("the menu folds to icons, stays so, and is always complete on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await signIn(page, "administrator"); const model = page.getByTestId("site-model"), side = page.getByRole("complementary"), nav = page.getByRole("navigation", { name: "Main" }), wide = async () => (await model.boundingBox())!.width;
+  await expect(model).toHaveAttribute("data-ready", "true"); const before = await wide();
+  await page.getByRole("button", { name: "Collapse menu" }).click(); const expand = page.getByRole("button", { name: "Expand menu" }); await expect(expand).toBeFocused();
+  expect((await side.boundingBox())!.width).toBeLessThan(80); expect(await wide()).toBeGreaterThan(before + 150); await expect.poll(() => model.locator("canvas").evaluate((c) => c.clientWidth)).toBeGreaterThan(before + 150);
+  expect(await side.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0); await expect(side.getByRole("button", { name: "Sign out" })).toBeVisible(); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu-narrow.png` });
+  // Every page keeps its name for screen readers, and as a tip.
+  await expect(nav.getByRole("link")).toHaveCount(10); await expect(nav.getByRole("link", { name: "Zones & Rooms" })).toHaveAttribute("title", "Zones & Rooms");
+  await nav.getByRole("link", { name: "Equipment" }).click(); await expect(page).toHaveURL(/\/equipment$/); await page.reload(); await expect(expand).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 800 }); await page.getByRole("button", { name: "Open menu" }).click(); await expect(nav.getByText("Zones & Rooms")).toBeInViewport(); await expect(page.getByRole("dialog").getByText("Change password").first()).toBeVisible(); await noOverflow(page); await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 900 }); await expand.click(); expect((await side.boundingBox())!.width).toBeGreaterThan(200); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu-wide.png` });
+  await page.reload(); await expect(page.getByRole("button", { name: "Collapse menu" })).toBeVisible();
+});
