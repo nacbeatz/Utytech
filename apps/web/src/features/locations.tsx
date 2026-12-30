@@ -3,9 +3,9 @@ import { Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { useCan, useGet } from "@/hooks/index.ts";
 import { Badge, Button, Card, CardTitle, cn, Empty, ErrorNote, Loading, PageTitle } from "@/components/ui.tsx";
-import { equipmentUrl, levelText } from "@/components/records.tsx";
+import { equipmentUrl, levelName, levelText } from "@/components/records.tsx";
 import { num } from "@/services/format.ts";
-import { byPlace, hasParts, key, zoneTitle, zoneUse, type MapItem, type SiteMap, type Spot } from "./site-layout.ts";
+import { byPlace, hasParts, key, levelOf, levelsOf, ROOF, zoneTitle, zoneUse, type MapItem, type SiteMap, type Spot } from "./site-layout.ts";
 import { EquipmentDialog, type FormTarget } from "./equipment-form.tsx";
 import { CompassForm, PlaceOnWall, useDirections } from "./directions.tsx";
 import { wallText } from "./rooms.tsx";
@@ -36,12 +36,12 @@ export function LocationsPage() {
   const missing = data.missing > 0 && <p className="text-sm text-muted"><Link className="text-accent hover:underline" to="/equipment?location=missing">{num(data.missing)} items without a location</Link> are not on this page.</p>;
   if (all) return <>{head}<div className="space-y-4"><AllPlaces data={data} onPick={(s) => setParams({ ...s })} /><CompassForm />{missing}</div></>;
   const items = data.items.filter((i) => i.building === building.code), zone = params.get("zone"), level = params.get("level");
-  const zones: (string | null)[] = [...building.zones, ...(items.some((i) => i.zone === null) ? [null] : [])], levels: (number | null)[] = [...building.levels, ...(items.some((i) => i.levelM === null) ? [null] : [])];
-  const at = (z: string | null, l: number | null) => items.filter((i) => i.zone === z && i.levelM === l);
-  const chosen = zone && level ? items.filter((i) => key(i.zone) === zone && key(i.levelM) === level) : null;
+  const zones: (string | null)[] = [...building.zones, ...(items.some((i) => i.zone === null) ? [null] : [])], levels: (number | null)[] = [...levelsOf(building, items), ...(items.some((i) => levelOf(i) === null) ? [null] : [])];
+  const at = (z: string | null, l: number | null) => items.filter((i) => i.zone === z && levelOf(i) === l);
+  const chosen = zone && level ? items.filter((i) => key(i.zone) === zone && key(levelOf(i)) === level) : null;
   const made = (z: string, l: string) => data.rooms.filter((r) => r.building === building.code && key(r.zone) === z && key(r.levelM) === l), rooms = new Map<string, MapItem[]>(zone && level ? made(zone, level).map((r) => [r.name, []]) : []);
   for (const i of chosen ?? []) { const r = i.place ?? "Room not recorded"; rooms.set(r, [...(rooms.get(r) ?? []), i]); }
-  const zoneName = (z: string | null) => z ?? "Zone ?", confirmed = items.filter((i) => i.verified).length, edit = can("records:edit"), here = [building.code, zone === "none" ? null : zone, level && level !== "none" ? Number(level).toFixed(1) : null].filter(Boolean).join("-"), onWall = items.filter((i) => i.wall).length;
+  const zoneName = (z: string | null) => z ?? "Zone ?", confirmed = items.filter((i) => i.verified).length, edit = can("records:edit"), here = [building.code, zone === "none" ? null : zone, level && level !== "none" && level !== "roof" ? Number(level).toFixed(1) : null].filter(Boolean).join("-"), onWall = items.filter((i) => i.wall).length;
   const tick = (ids: string[], on: boolean) => setTicked(on ? [...new Set([...ticked, ...ids])] : ticked.filter((t) => !ids.includes(t)));
   return (
     <>{head}
@@ -54,12 +54,12 @@ export function LocationsPage() {
             <thead><tr><th scope="col" className="w-14 text-left text-xs font-medium text-muted">Level</th>{zones.map((z) => <th key={key(z)} scope="col" className="text-xs font-medium text-muted">{zoneName(z)}{zoneUse(building.code, z) && <span className="block break-words text-[0.6875rem] font-normal">{zoneUse(building.code, z)}</span>}</th>)}</tr></thead>
             <tbody>{levels.map((l) => <tr key={key(l)}><th scope="row" className="whitespace-nowrap text-left font-mono text-xs font-medium">{l === null ? "Level ?" : levelText(l)}</th>{zones.map((z) => {
               const n = at(z, l), on = key(z) === zone && key(l) === level, ok = n.filter((i) => i.verified).length;
-              return <td key={key(z)} className="p-0">{n.length || made(key(z), key(l)).length ? <button type="button" aria-pressed={on} aria-label={`${z ?? "Zone not recorded"}, ${l === null ? "level not recorded" : `level ${levelText(l)} m`}: ${n.length} ${n.length === 1 ? "item" : "items"}, ${ok} confirmed on site`} onClick={() => setParams({ building: key(building.code), zone: key(z), level: key(l) })} className={cn("flex min-h-14 w-full items-center justify-center rounded-md border bg-raised text-base font-semibold hover:border-accent", on && "border-accent text-accent", n.length > 0 && ok === n.length && "text-ok-text")}>{n.length}</button> : <span className="flex min-h-14 items-center justify-center rounded-md border border-dashed text-muted"><span aria-hidden>–</span><span className="sr-only">Nothing recorded</span></span>}</td>;
+              return <td key={key(z)} className="p-0">{n.length || made(key(z), key(l)).length ? <button type="button" aria-pressed={on} aria-label={`${z ?? "Zone not recorded"}, ${l === null ? "level not recorded" : l === ROOF ? "roof" : `level ${levelName(l)}`}: ${n.length} ${n.length === 1 ? "item" : "items"}, ${ok} confirmed on site`} onClick={() => setParams({ building: key(building.code), zone: key(z), level: key(l) })} className={cn("flex min-h-14 w-full items-center justify-center rounded-md border bg-raised text-base font-semibold hover:border-accent", on && "border-accent text-accent", n.length > 0 && ok === n.length && "text-ok-text")}>{n.length}</button> : <span className="flex min-h-14 items-center justify-center rounded-md border border-dashed text-muted"><span aria-hidden>–</span><span className="sr-only">Nothing recorded</span></span>}</td>;
             })}</tr>)}</tbody>
           </table>
           <p className="mt-3 text-xs text-muted">Levels are in metres. {confirmed} of {items.length} confirmed on site, {onWall} placed on a wall or in the corridor.{zones.includes(null) && " “Zone ?” means the documents give no zone, or only a range such as Y(1-4)."}{building.zones.filter((z) => hasParts(z, building.zones)).map((z) => ` “${z}” means that it is not recorded in which part, ${building.zones.filter((p) => p.startsWith(`${z}-`)).join(" or ")}.`)}</p>
         </Card>
-        {chosen ? <Card><EquipmentDialog target={form} onClose={() => setForm(null)} /><CardTitle action={can("technical:approve") && <Button size="sm" onClick={() => setForm({ mode: "new", code: here })}><Plus aria-hidden />New equipment here</Button>}>{zone === "none" ? "Zone not recorded" : `Zone ${zoneTitle(building.code, zone!)}`}, {level === "none" ? "level not recorded" : `level ${levelText(Number(level))} m`}</CardTitle>
+        {chosen ? <Card><EquipmentDialog target={form} onClose={() => setForm(null)} /><CardTitle action={can("technical:approve") && <Button size="sm" onClick={() => setForm({ mode: "new", code: here })}><Plus aria-hidden />New equipment here</Button>}>{zone === "none" ? "Zone not recorded" : `Zone ${zoneTitle(building.code, zone!)}`}, {level === "none" ? "level not recorded" : level === "roof" ? "roof" : `level ${levelText(Number(level))} m`}</CardTitle>
           {!chosen.length && !rooms.size && <Empty>Nothing is recorded here.</Empty>}
           {edit && chosen.length > 0 && <PlaceOnWall items={ticked.flatMap((t) => chosen.filter((i) => i._id === t))} onDone={() => setTicked([])} />}
           <div className="space-y-5">{[...rooms].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([room, list]) => <section key={room}><div className="mb-1 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{room}{list[0]?.room && !list[0].roomId && <span className="ml-2 font-mono text-xs font-normal text-muted">{list[0]!.room}</span>}</h3>{edit && list.length > 0 && (() => { const ids = list.map((i) => i._id), all = ids.every((i) => ticked.includes(i)); return <Button size="sm" variant="ghost" aria-label={`${all ? "Untick" : "Tick"} all in ${room}`} onClick={() => tick(ids, !all)}>{all ? "Untick all" : "Tick all"}</Button>; })()}</div>

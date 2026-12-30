@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CORRIDOR, PLACEMENTS } from "@utilitytech/shared/types";
-import { boxes, floorsOf, furnish, OUTWARD, places, REAL, RIGHTWARD, stand, shortName, siteLayout, zoneTitle, ZONE, type Box, type MapItem, type MapRoom, type SiteMap } from "../../apps/web/src/features/site-layout.ts";
+import { boxes, floorsOf, furnish, key, levelFrom, OUTWARD, places, REAL, RIGHTWARD, ROOF, stand, shortName, siteLayout, zoneTitle, ZONE, type Box, type MapItem, type MapRoom, type SiteMap } from "../../apps/web/src/features/site-layout.ts";
 
 const item = (id: string, building: string | null, zone: string | null, levelM: number | null): MapItem => ({ _id: id, equipmentId: id, description: null, category: "DP", verified: false, building, zone, levelM, room: null, place: null, wall: null, position: null, roomId: null, revision: 0 });
 const map: SiteMap = { missing: 0, rooms: [], buildings: [
@@ -17,6 +17,12 @@ describe("3D model layout", () => {
   it("puts every item with a level on its own floor and counts the others", () => {
     expect(at("UTB|Y1|9")!.items.map((i) => i.equipmentId)).toEqual(["a", "b"]); expect(at("UTB|none|9")!.items).toHaveLength(1); expect(at("BAH|none|32.5")!.items).toHaveLength(1);
     expect(undrawn).toBe(2); expect(cells.reduce((n, c) => n + c.items.length, 0) + undrawn).toBe(map.items.length);
+  });
+  it("draws the roof above the highest floor, without giving it a height", () => {
+    const up = { ...item("roof", "UTB", "Y2", null), roof: true }, s = siteLayout({ ...map, items: [...map.items, up] }), c = s.cells.find((x) => x.id === `UTB|Y2|${ROOF}`)!;
+    expect(c.items.map((i) => i.equipmentId)).toEqual(["roof"]); expect(c.y).toBeGreaterThan(9); expect(Number.isFinite(c.y)).toBe(true); expect(s.undrawn).toBe(undrawn);
+    expect(floorsOf(s.blocks)).toEqual([-3.7, 0, 9, ROOF]); expect(key(ROOF)).toBe("roof"); expect(levelFrom("roof")).toBe(ROOF); expect(levelFrom("-3.7")).toBe(-3.7);
+    expect(floorsOf(blocks)).not.toContain(ROOF);
   });
   it("uses the documented level as height, and shows empty buildings", () => {
     expect(at("UTB|Y2|-3.7")!.level).toBe(-3.7); expect(cells.filter((c) => c.building === "F20")).toHaveLength(4); expect(blocks.map((b) => b.code)).toEqual(["UTB", "F20", "BAH", "DSB"]);

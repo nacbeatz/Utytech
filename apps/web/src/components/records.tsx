@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { DEVICE_TYPES, FED_TYPES, PASSES_ON, type Provenance } from "@utilitytech/shared/types";
 import { api, patch, post, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
+import { key, levelOf, ROOF } from "@/features/site-layout.ts";
 import { cableText, date, flagText, rowRef, testValue } from "@/services/format.ts";
 import { Badge, Button, cn, Dialog, ErrorNote, Field, Input, Select } from "./ui.tsx";
 
@@ -140,8 +141,9 @@ export function Fact({ label, value, prov, raw, missing = "Not recorded" }: { la
 export const Facts = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-1 gap-x-6 gap-y-3 min-[400px]:grid-cols-2">{children}</dl>;
 export const Flags = ({ flags }: { flags: string[] }) => flags.length ? <ul className="flex flex-wrap gap-1.5">{flags.map((f) => <li key={f}><Badge tone="warn">{flagText(f)}</Badge></li>)}</ul> : null;
 
-export const levelText = (m: number) => `${m > 0 ? "+" : ""}${m.toFixed(1)}`;
-export const locationUrl = (l: Pick<SiteLocation, "building" | "zone" | "levelM">) => `/locations?${new URLSearchParams({ building: l.building ?? "none", zone: l.zone && /^[A-Z]\d(-[12])?$/.test(l.zone) ? l.zone : "none", level: l.levelM === null ? "none" : String(l.levelM) })}`;
+export const levelText = (m: number) => m === ROOF ? "Roof" : `${m > 0 ? "+" : ""}${m.toFixed(1)}`;
+export const levelName = (m: number) => m === ROOF ? "Roof" : `${levelText(m)} m`;
+export const locationUrl = (l: Pick<SiteLocation, "building" | "zone" | "levelM"> & { roof?: boolean }) => `/locations?${new URLSearchParams({ building: l.building ?? "none", zone: l.zone && /^[A-Z]\d(-[12])?$/.test(l.zone) ? l.zone : "none", level: key(levelOf(l)) })}`;
 export function LocationLine({ location, verified }: { location: SiteLocation | null; verified: boolean }) {
   if (!location) return <span className="inline-flex items-center gap-1 text-sm text-warn-text"><MapPin aria-hidden className="size-4" />Location unknown</span>;
   return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted"><MapPin aria-hidden className="size-4" /><span>{location.code ? <span className="id text-text">{location.code}</span> : location.description}{location.code && location.place && <span>, {location.place}</span>}</span>{!verified && <span className="text-xs text-warn-text">not verified</span>}</span>;

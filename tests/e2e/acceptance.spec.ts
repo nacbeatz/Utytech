@@ -217,6 +217,16 @@ test("Verify sits beside Not yet verified, asks for evidence and is for administ
   for (const role of ["engineer", "viewer"]) { await page.context().clearCookies(); await signIn(page, role); await page.goto("/equipment/UT-DPG.3"); await expect(page.getByText("Not yet verified").first()).toBeVisible(); await expect(page.getByRole("button", { name: /^Verify/ })).toHaveCount(0); }
 });
 
+for (const width of [320, 1280]) test(`the roof is a level in the table and in the 3D model at ${width} px`, async ({ page }) => {
+  // Added to the answer only, so the other tests keep their data.
+  await page.route("**/api/locations/map", async (route) => { const r = await route.fetch(), map = await r.json(), one = map.items.find((i: any) => i.building === "UTB"); map.items = map.items.filter((i: any) => !i.roof); map.items.push(...["ROOF-DP1", "ROOF-DP2"].map((id) => ({ ...one, _id: id, equipmentId: id, zone: "Y2", levelM: null, roof: true, verified: true, wall: null, position: null, roomId: null, place: "Roof of utility building" }))); await route.fulfill({ response: r, json: map }); });
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB");
+  const model = page.getByTestId("site-model"), shot = (n: string) => process.env.SHOT ? model.screenshot({ path: `${process.env.SHOT}/${n}-${width}.png` }) : null; await expect(model).toHaveAttribute("data-ready", "true"); await page.waitForTimeout(700); await shot("roof-all");
+  await page.getByRole("button", { name: "Y2, roof: 2 items, 2 confirmed on site" }).click(); await expect(page).toHaveURL(/level=roof/); await expect(page.getByRole("heading", { name: "Zone Y2, roof" })).toBeVisible();
+  await expect(model.getByRole("link", { name: /ROOF-DP1/ })).toBeVisible(); await noOverflow(page); await page.waitForTimeout(700); await shot("roof");
+  await page.goto("/locations?building=UTB"); await expect(model).toHaveAttribute("data-ready", "true"); await choose(page, "Levels", "Roof"); await expect(model.locator("a")).toHaveCount(2);
+});
+
 for (const width of [320, 1280]) test(`locations lead from building to square to panel at ${width} px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations");
   await page.getByRole("button", { name: /^Y1, level \+5\.5 m: 2 items/ }).click(); await expect(page.getByRole("heading", { name: "Low voltage room" })).toBeVisible(); await noOverflow(page);

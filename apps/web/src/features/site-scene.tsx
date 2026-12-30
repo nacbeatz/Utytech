@@ -8,8 +8,8 @@ import { DirectionSwitch, useDirections } from "./directions.tsx";
 import { useTheme } from "@/hooks/index.ts";
 import { wallBearing, WALLS, type Wall } from "@utilitytech/shared/types";
 import { cn, Notice } from "@/components/ui.tsx";
-import { equipmentUrl, levelText } from "@/components/records.tsx";
-import { floorsOf, key, furnish, OUTWARD, places, shortName, siteLayout, zoneTitle, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
+import { equipmentUrl, levelName } from "@/components/records.tsx";
+import { floorsOf, key, furnish, levelFrom, OUTWARD, places, shortName, siteLayout, zoneTitle, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
 
 const ROOM_HEIGHT = 2.6, /** Far enough to see the whole site on a phone. */ FAR = 1200;
 interface Label { id: string; text: string; at: THREE.Vector3; /** The whole name. A phone shows the short one, "text", instead. */ full?: string; building?: string; item?: string; position?: number | null; /** A numbered place on the ground floor plan. */ place?: number; /** Marks a height, so it may not move. */ fixed?: boolean; /** Metres across. The name lies on this area, and shows only when there is room for it. */ span?: number }
@@ -47,22 +47,22 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   const [picked, setPicked] = useState<string[]>([]), [moving, setMoving] = useState(false), pickKey = picked.join(), part = !!focused || picked.length > 0;
   const shown = useMemo(() => focused ? [focused] : picked.length ? blocks.filter((b) => picked.includes(b.code)) : blocks, [blocks, focused, pickKey]);
   // No floor pressed means all floors. The floor chosen in the table is always drawn.
-  const [pressed, setPressed] = useState<number[]>([]), floors = floorsOf(blocks, part ? shown : []), wanted = pressed.filter((l) => floors.includes(l)), layers = wanted.length && spot?.level && spot.level !== "none" ? [...new Set([...wanted, Number(spot.level)])] : wanted, layerKey = layers.join();
+  const [pressed, setPressed] = useState<number[]>([]), floors = floorsOf(blocks, part ? shown : []), wanted = pressed.filter((l) => floors.includes(l)), layers = wanted.length && spot?.level && spot.level !== "none" ? [...new Set([...wanted, levelFrom(spot.level)])] : wanted, layerKey = layers.join();
   const visible = useMemo(() => cells.filter((c) => shown.some((b) => b.code === c.building) && (!layers.length || layers.includes(c.level))), [cells, shown, layerKey]);
   // A tower is seen on every level that it passes.
-  const towers = useMemo(() => cells.flatMap((c) => { const t = c.tower, r = t && shown.some((b) => b.code === c.building) && (!layers.length || layers.some((l) => l >= c.level && l <= t.top)) ? furnish(c).tower : null; return t && r ? [{ c, name: t.name, x: c.x + r.x, z: c.z + r.z, w: r.w, d: r.d, h: t.top - c.level }] : []; }), [cells, shown, layerKey]);
+  const towers = useMemo(() => cells.flatMap((c) => { const t = c.tower, r = t && shown.some((b) => b.code === c.building) && (!layers.length || layers.some((l) => l >= c.level && l <= t.top)) ? furnish(c).tower : null; return t && r ? [{ c, name: t.name, x: c.x + r.x, z: c.z + r.z, w: r.w, d: r.d, h: t.top - c.y }] : []; }), [cells, shown, layerKey]);
   const square = useMemo(() => spot?.zone && spot.level ? visible.find((c) => c.building === spot.building && key(c.zone) === spot.zone && key(c.level) === spot.level) : undefined, [visible, spot?.building, spot?.zone, spot?.level]);
   labels.current = useMemo((): Label[] => {
     // The numbers of the ground floor plan, on that floor. They cannot move, so zone names go round them. Names of rooms and panels come before them.
     const named = layers.length > 0 || !!square, numbers = (square ? square.level === 0 : layers.length ? layers.includes(0) : !!focused) ? places.filter((p) => shown.some((b) => b.code === p.building)).map((p): Label => ({ id: `p${p.n}`, text: String(p.n), place: p.n, fixed: true, at: new THREE.Vector3(p.x, 0.2, p.z) })) : [];
-    return [...(named ? [] : numbers), ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: zoneTitle(focused.code, z.name), at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: `${levelText(l)} m`, fixed: true, at: new THREE.Vector3(focused.max[0], l, focused.max[2] + 4) }))]
-      : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, layers[0]!, b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : []), ...(parking ? [{ id: "parking", text: "P", full: "Truck parking", fixed: true, span: 24, at: new THREE.Vector3(parking.x, 0, parking.z) }] : [])] : [])]),
+    return [...(named ? [] : numbers), ...(focused ? [...focused.zones.map((z): Label => ({ id: `z${z.name}`, text: zoneTitle(focused.code, z.name), at: new THREE.Vector3(z.label[0], focused.min[1], z.label[1]) })), ...focused.levels.map((l): Label => ({ id: `l${l}`, text: levelName(l), fixed: true, at: new THREE.Vector3(focused.max[0], focused.y(l), focused.max[2] + 4) }))]
+      : [...shown.map((b): Label => ({ id: b.code, text: shortName(b), full: b.name, building: b.code, at: layers.length ? new THREE.Vector3((b.min[0] + b.max[0]) / 2, b.y(layers[0]!), b.max[2] + 1) : anchor(b, shown) })), ...(!part && !layers.length ? [...landmarks.map((l, i): Label => ({ id: `m${i}`, text: l.short, full: l.name, fixed: true, span: Math.hypot(l.w, l.d), at: new THREE.Vector3(l.x, 0, l.z) })), ...(roundabout ? [{ id: "roundabout", text: "Round-about", fixed: true, span: 24, at: new THREE.Vector3(roundabout.x, 0, roundabout.z) }] : []), ...(parking ? [{ id: "parking", text: "P", full: "Truck parking", fixed: true, span: 24, at: new THREE.Vector3(parking.x, 0, parking.z) }] : [])] : [])]),
     ...(layers.length || square ? (square ? [square] : visible).flatMap((c) => { const f = furnish(c); return [
-      ...(f.corridor ? [{ id: `k${c.id}`, text: "Corridor", at: new THREE.Vector3(c.x + f.corridor.x + f.corridor.w / 2, c.level + 0.1, c.z + f.corridor.z) } satisfies Label] : []),
-      ...f.rooms.map((r): Label => { const [x, z] = OUTWARD[r.room.wall]; return { id: `r${r.room._id}`, text: r.room.name, at: new THREE.Vector3(c.x + r.x + x * r.w / 2, c.level + ROOM_HEIGHT + 0.6, c.z + r.z + z * r.d / 2) }; }),
-      ...f.boxes.map((b, n): Label => ({ id: `i${c.items[n]!._id}`, text: c.items[n]!.equipmentId, item: c.items[n]!.equipmentId, position: c.items[n]!.position, at: new THREE.Vector3(c.x + b.x, c.level + b.h * 1.25, c.z + b.z) })),
+      ...(f.corridor ? [{ id: `k${c.id}`, text: "Corridor", at: new THREE.Vector3(c.x + f.corridor.x + f.corridor.w / 2, c.y + 0.1, c.z + f.corridor.z) } satisfies Label] : []),
+      ...f.rooms.map((r): Label => { const [x, z] = OUTWARD[r.room.wall]; return { id: `r${r.room._id}`, text: r.room.name, at: new THREE.Vector3(c.x + r.x + x * r.w / 2, c.y + ROOM_HEIGHT + 0.6, c.z + r.z + z * r.d / 2) }; }),
+      ...f.boxes.map((b, n): Label => ({ id: `i${c.items[n]!._id}`, text: c.items[n]!.equipmentId, item: c.items[n]!.equipmentId, position: c.items[n]!.position, at: new THREE.Vector3(c.x + b.x, c.y + b.h * 1.25, c.z + b.z) })),
     ]; }) : []),
-    ...(focused || layers.length || square ? towers.filter((t) => !square || t.c === square).map((t): Label => ({ id: `t${t.c.id}`, text: t.name, at: new THREE.Vector3(t.x, t.c.level + t.h + 0.6, t.z) })) : []),
+    ...(focused || layers.length || square ? towers.filter((t) => !square || t.c === square).map((t): Label => ({ id: `t${t.c.id}`, text: t.name, at: new THREE.Vector3(t.x, t.c.y + t.h + 0.6, t.z) })) : []),
     ...(named ? numbers : []),
   ]; }, [shown, focused, part, landmarks, roundabout, parking, visible, towers, square, layerKey]);
 
@@ -119,7 +119,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       if (e.buttons || e.pointerType === "touch") return setTip(null);
       const { r, found } = hit(e), c = found?.object.userData.cell as Cell | undefined; canvas.style.cursor = c ? "pointer" : "grab";
       const item = c && found!.instanceId !== undefined ? c.items[found!.instanceId] : null;
-      setTip(c ? { x: e.clientX - r.left, y: e.clientY - r.top, text: item ? `${item.equipmentId}${item.place ? `, ${item.place}` : ""}${item.wall ? `, ${names.current(item.wall)}` : ""}` : `${c.name}, ${c.zone ?? "zone not recorded"}, ${levelText(c.level)} m: ${c.items.length} ${c.items.length === 1 ? "item" : "items"}` } : null);
+      setTip(c ? { x: e.clientX - r.left, y: e.clientY - r.top, text: item ? `${item.equipmentId}${item.place ? `, ${item.place}` : ""}${item.wall ? `, ${names.current(item.wall)}` : ""}` : `${c.name}, ${c.zone ?? "zone not recorded"}, ${levelName(c.level)}: ${c.items.length} ${c.items.length === 1 ? "item" : "items"}` } : null);
     };
     const onUp = (e: PointerEvent) => { const d = down; down = null; if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 6) return; const found = hit(e).found, c = found?.object.userData.cell as Cell | undefined, item = c && found!.instanceId !== undefined ? c.items[found!.instanceId] : null; if (item && change.current) change.current(item._id); else if (c) pick.current({ building: c.building, zone: key(c.zone), level: key(c.level) }); };
     const onLeave = () => setTip(null);
@@ -139,31 +139,31 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
     for (const c of visible) {
       const chosen = spot?.building === c.building && spot.zone === key(c.zone) && spot.level === key(c.level), full = c.items.length + c.rooms.length > 0, plan = furnish(c), slab = new THREE.BoxGeometry(c.w - 0.4, 0.3, c.d - 0.4);
       const floor = new THREE.Mesh(slab, new THREE.MeshLambertMaterial({ color: chosen ? accent : plate, transparent: true, opacity: chosen ? 0.45 : over(c) ? 0.05 : full ? 0.7 : 0.12, depthWrite: false }));
-      floor.position.set(c.x, c.level - 0.15, c.z); floor.userData.cell = c;
+      floor.position.set(c.x, c.y - 0.15, c.z); floor.userData.cell = c;
       const rim = new THREE.LineSegments(new THREE.EdgesGeometry(slab), new THREE.LineBasicMaterial({ color: chosen ? accent : full ? muted : line }));
       rim.position.copy(floor.position); if (!c.whole || chosen) s.content.add(floor, rim);
       // The corridor is drawn once something stands in it.
-      if (plan.corridor && !over(c)) { const k = plan.corridor, strip = new THREE.Mesh(new THREE.BoxGeometry(k.w, 0.08, k.d), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.35, depthWrite: false })); strip.position.set(c.x + k.x, c.level + 0.04, c.z + k.z); s.content.add(strip); }
+      if (plan.corridor && !over(c)) { const k = plan.corridor, strip = new THREE.Mesh(new THREE.BoxGeometry(k.w, 0.08, k.d), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.35, depthWrite: false })); strip.position.set(c.x + k.x, c.y + 0.04, c.z + k.z); s.content.add(strip); }
       for (const r of plan.rooms) {
         const shape = new THREE.BoxGeometry(r.w, ROOM_HEIGHT, r.d), faint = over(c), walls = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: ok, transparent: true, opacity: faint ? 0.02 : 0.1, depthWrite: false })), edge = new THREE.LineSegments(new THREE.EdgesGeometry(shape), new THREE.LineBasicMaterial({ color: ok, transparent: true, opacity: faint ? 0.15 : 0.8 }));
-        for (const o of [walls, edge]) { o.position.set(c.x + r.x, c.level + ROOM_HEIGHT / 2, c.z + r.z); s.content.add(o); }
+        for (const o of [walls, edge]) { o.position.set(c.x + r.x, c.y + ROOM_HEIGHT / 2, c.z + r.z); s.content.add(o); }
       }
       if (!c.items.length) continue;
       const items = new THREE.InstancedMesh(cube.clone(), over(c) ? new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.12, depthWrite: false }) : new THREE.MeshLambertMaterial(), c.items.length);
       // With a floor chosen, the boxes on the other floors step back.
-      plan.boxes.forEach((b, i) => { items.setMatrixAt(i, m.makeScale(b.w, b.h, b.d).setPosition(c.x + b.x, c.level + b.h / 2, c.z + b.z)); items.setColorAt(i, c.items[i]!.verified ? ok : spot?.zone && !chosen ? muted : accent); });
+      plan.boxes.forEach((b, i) => { items.setMatrixAt(i, m.makeScale(b.w, b.h, b.d).setPosition(c.x + b.x, c.y + b.h / 2, c.z + b.z)); items.setColorAt(i, c.items[i]!.verified ? ok : spot?.zone && !chosen ? muted : accent); });
       items.computeBoundingSphere(); items.userData.cell = c; s.content.add(items);
       // A low strip shows each wall that has panels.
-      for (const w of WALLS) if (c.items.some((i) => i.wall === w && !i.roomId) && !c.rooms.some((r) => r.wall === w)) { const [x, z] = OUTWARD[w], strip = new THREE.Mesh(new THREE.BoxGeometry(x ? 0.15 : c.w - 0.4, 1.2, x ? c.d - 0.4 : 0.15), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.45, depthWrite: false })); strip.position.set(c.x + x * (c.w / 2 - 0.25), c.level + 0.6, c.z + z * (c.d / 2 - 0.25)); s.content.add(strip); }
+      for (const w of WALLS) if (c.items.some((i) => i.wall === w && !i.roomId) && !c.rooms.some((r) => r.wall === w)) { const [x, z] = OUTWARD[w], strip = new THREE.Mesh(new THREE.BoxGeometry(x ? 0.15 : c.w - 0.4, 1.2, x ? c.d - 0.4 : 0.15), new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: 0.45, depthWrite: false })); strip.position.set(c.x + x * (c.w / 2 - 0.25), c.y + 0.6, c.z + z * (c.d / 2 - 0.25)); s.content.add(strip); }
     }
     cube.dispose();
     for (const t of towers) {
       const shape = new THREE.BoxGeometry(t.w, t.h, t.d), body = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color: muted, transparent: true, opacity: square ? 0.15 : 0.35, depthWrite: false })), edge = new THREE.LineSegments(new THREE.EdgesGeometry(shape), new THREE.LineBasicMaterial({ color: muted }));
-      for (const o of [body, edge]) { o.position.set(t.x, t.c.level + t.h / 2, t.z); s.content.add(o); }
+      for (const o of [body, edge]) { o.position.set(t.x, t.c.y + t.h / 2, t.z); s.content.add(o); }
     }
     // Corner posts tie the floors of one building together.
     for (const b of layers.length ? [] : shown) {
-      const x = [b.min[0] + 0.2, b.max[0] - 0.2], z = [b.min[2] + 0.2, b.max[2] - 0.2], y = b.levels, top = Math.max(...y) + (y.length > 1 ? 0 : 2.5);
+      const x = [b.min[0] + 0.2, b.max[0] - 0.2], z = [b.min[2] + 0.2, b.max[2] - 0.2], y = b.levels.map(b.y), top = Math.max(...y) + (y.length > 1 ? 0 : 2.5);
       const posts = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(x.flatMap((px) => z.flatMap((pz) => [new THREE.Vector3(px, Math.min(0, ...y), pz), new THREE.Vector3(px, top, pz)]))), new THREE.LineBasicMaterial({ color: muted, transparent: true, opacity: 0.8 }));
       s.content.add(posts);
     }
@@ -183,12 +183,12 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
     s.draw(); setReady(true);
   }, [visible, towers, square, shown, part, conveyor, landmarks, links, paved, roundabout, focused, spot?.building, spot?.zone, spot?.level, light]);
 
-  const view = () => { const all = cells.filter((c) => shown.some((b) => b.code === c.building)), flat = part ? [] : [...landmarks, ...(roundabout ? [{ ...roundabout, d: 14 }] : [])]; return [...all.flatMap((c) => [-1, 1].flatMap((i) => [-1, 1].map((j) => new THREE.Vector3(c.x + i * c.w / 2, c.level + (focused ? 0 : 6), c.z + j * c.d / 2)))), ...flat.flatMap((l) => [-1, 1].map((j) => new THREE.Vector3(l.x, 0, l.z + j * l.d / 2)))]; };
+  const view = () => { const all = cells.filter((c) => shown.some((b) => b.code === c.building)), flat = part ? [] : [...landmarks, ...(roundabout ? [{ ...roundabout, d: 14 }] : [])]; return [...all.flatMap((c) => [-1, 1].flatMap((i) => [-1, 1].map((j) => new THREE.Vector3(c.x + i * c.w / 2, c.y + (focused ? 0 : 6), c.z + j * c.d / 2)))), ...flat.flatMap((l) => [-1, 1].map((j) => new THREE.Vector3(l.x, 0, l.z + j * l.d / 2)))]; };
   // With floors pressed, look down on the part of them that has equipment.
   const close = () => { const halls = new Set(shown.filter((b) => b.zones.length).map((b) => b.code)), all = visible.filter((c) => layers.includes(c.level)), main = all.filter((c) => halls.has(c.building)), own = main.length ? main : all, full = own.filter((c) => c.items.length + c.rooms.length); return (full.length ? full : own).flatMap(inside); };
-  const around = (c: Cell) => [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [0, 3].map((y) => new THREE.Vector3(c.x + i * c.w / 2, c.level + y, c.z + j * c.d / 2))));
+  const around = (c: Cell) => [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [0, 3].map((y) => new THREE.Vector3(c.x + i * c.w / 2, c.y + y, c.z + j * c.d / 2))));
   /** Where the equipment and rooms of a square are, with some floor around them. An empty square is seen whole. */
-  const inside = (c: Cell) => { const f = furnish(c), all = [...f.boxes, ...f.rooms]; return all.length ? all.flatMap((r) => [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [0, 3].map((y) => new THREE.Vector3(c.x + THREE.MathUtils.clamp(r.x + i * (r.w / 2 + 4), -c.w / 2, c.w / 2), c.level + y, c.z + THREE.MathUtils.clamp(r.z + j * (r.d / 2 + 4), -c.d / 2, c.d / 2)))))) : around(c); };
+  const inside = (c: Cell) => { const f = furnish(c), all = [...f.boxes, ...f.rooms]; return all.length ? all.flatMap((r) => [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [0, 3].map((y) => new THREE.Vector3(c.x + THREE.MathUtils.clamp(r.x + i * (r.w / 2 + 4), -c.w / 2, c.w / 2), c.y + y, c.z + THREE.MathUtils.clamp(r.z + j * (r.d / 2 + 4), -c.d / 2, c.d / 2)))))) : around(c); };
   const look = () => { const near = layers.length ? close() : []; if (blocks.length) stage.current?.fit(near.length ? near : view(), near.length ? ABOVE : focused?.zones.length ? SIDE : HOME); };
   // A chosen square fills the picture; "Whole view" goes back to the building.
   useEffect(() => { if (square) stage.current?.fit(inside(square), ABOVE); else look(); }, [shown, wanted.join(), square?.id]);
@@ -219,7 +219,7 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
       </div>
       <div ref={menus} className="absolute right-2 top-2 z-20 flex gap-1">
         {!focused && <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
-        <Choose label="Levels" all="All levels" many="levels" options={floors.map((l) => ({ value: l, text: `${levelText(l)} m` }))} chosen={wanted} onChange={setPressed} />
+        <Choose label="Levels" all="All levels" many="levels" options={floors.map((l) => ({ value: l, text: levelName(l) }))} chosen={wanted} onChange={setPressed} />
       </div></div>
       <div className="mt-2 flex flex-wrap gap-1"><button type="button" aria-pressed={moving} onClick={() => setMoving(!moving)} className={cn(floorButton(moving), "flex items-center gap-2 font-sans")}>{moving ? <Move aria-hidden className="size-4" /> : <Rotate3d aria-hidden className="size-4" />}{moving ? "Drag moves" : "Drag turns"}</button>{onEdit && <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className={cn(floorButton(editing), "flex items-center gap-2 font-sans")}><Pencil aria-hidden className="size-4" />Edit</button>}{([["Move left", ArrowLeft, () => shift(-1, 0)], ["Move right", ArrowRight, () => shift(1, 0)], ["Move up", ArrowUp, () => shift(0, 1)], ["Move down", ArrowDown, () => shift(0, -1)], ["Turn left", RotateCw, () => turn(-Math.PI / 8)], ["Turn right", RotateCcw, () => turn(Math.PI / 8)], ["Zoom in", Plus, () => zoom(0.8)], ["Zoom out", Minus, () => zoom(1.25)], ["Whole view", Maximize, look]] as const).map(([label, Icon, go]) => <button key={label} type="button" aria-label={label} title={label} onClick={go} className="grid size-11 place-items-center rounded-md border bg-card hover:bg-raised"><Icon aria-hidden className="size-4" /></button>)}</div>
       {editing && onEdit && <p role="status" className="mt-2 text-sm">Select a panel in the picture to change its name, room, wall or corridor, position or details.{!layers.length && !square && " Choose a level first to see the names."}</p>}
