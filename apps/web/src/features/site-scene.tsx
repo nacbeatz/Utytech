@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Move, Pencil, Plus, Rotate3d, RotateCcw, RotateCw, Maximize } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Move, Pencil, Plus, Rotate3d, RotateCcw, RotateCw, Maximize, type LucideIcon } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Link } from "react-router";
-import { DropdownMenu } from "radix-ui";
+import { Choose, Name } from "./choose.tsx";
 import { DirectionSwitch, useDirections } from "./directions.tsx";
 import { useTheme } from "@/hooks/index.ts";
 import { wallBearing, WALLS, type Wall } from "@utilitytech/shared/types";
@@ -21,22 +21,9 @@ const anchor = (b: Block, all: Block[]) => { const row = all.filter((x) => x.zon
 const NEAR = [0, 6, -6, 12, -12], STEPS = [0, ...Array.from({ length: 20 }, (_, i) => [(i + 1) * 4, (i + 1) * -4]).flat()];
 const clear = (g: THREE.Group) => { g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m.material) for (const x of [m.material].flat()) x.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose(); }); g.clear(); };
 
-/** A dropdown list in the corner of the picture. It stays open, so several entries can be ticked. Nothing ticked means all. */
-function Choose<T extends string | number>({ label, all, many, options, chosen, onChange }: { label: string; all: string; many: string; options: { value: T; text: string; short?: string }[]; chosen: T[]; onChange: (v: T[]) => void }) {
-  const one = chosen.length === 1 ? options.find((o) => o.value === chosen[0]) : null, text = one ? one.text : chosen.length ? `${chosen.length} ${many}` : all;
-  const item = (key: string, name: string, on: boolean, change: () => void) => <DropdownMenu.CheckboxItem key={key} checked={on} onCheckedChange={change} onSelect={(e) => e.preventDefault()} className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 text-sm outline-none data-[highlighted]:bg-raised"><span className="grid size-4 place-items-center"><DropdownMenu.ItemIndicator><Check aria-hidden className="size-4 text-accent" /></DropdownMenu.ItemIndicator></span>{name}</DropdownMenu.CheckboxItem>;
-  return <DropdownMenu.Root modal={false}>
-    <DropdownMenu.Trigger aria-label={`${label}: ${text}`} className={cn("flex min-h-11 items-center gap-1 rounded-md border bg-card/95 px-2 text-sm font-medium hover:bg-raised sm:px-3", chosen.length > 0 && "border-accent text-accent")}><Name short={one?.short ?? text} full={text} /><ChevronDown aria-hidden className="size-4" /></DropdownMenu.Trigger>
-    <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} aria-label={label} className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-40 overflow-y-auto rounded-md border bg-card p-1 text-text shadow-lg">
-      {item("all", all, !chosen.length, () => onChange([]))}{options.map((o) => { const on = chosen.includes(o.value); return item(String(o.value), o.text, on, () => onChange(on ? chosen.filter((v) => v !== o.value) : [...chosen, o.value])); })}
-    </DropdownMenu.Content></DropdownMenu.Portal>
-  </DropdownMenu.Root>;
-}
-
-const Name = ({ short, full }: { short: string; full?: string }) => full && full !== short ? <><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{full}</span></> : <>{short}</>;
 const number = (l: Label) => l.position ? <span className="mr-1 rounded-sm bg-raised px-0.5 text-muted">{l.position}</span> : null;
 
-export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: SiteMap; focus?: string; spot?: Spot; onPick: (s: Spot) => void; /** Given to people who may change records. */ onEdit?: (id: string) => void }) {
+export default function SiteScene({ map, focus, spot, menu, onPick, onEdit }: { map: SiteMap; focus?: string; spot?: Spot; /** The page's own list of buildings, in place of the one here. */ menu?: ReactNode; onPick: (s: Spot) => void; /** Given to people who may change records. */ onEdit?: (id: string) => void }) {
   const [editing, setEditing] = useState(false), change = useRef<((id: string) => void) | null>(null); change.current = editing && onEdit ? onEdit : null;
   const host = useRef<HTMLDivElement>(null), /** Names stay clear of the menu buttons. */ menus = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), labelEls = useRef(new Map<string, HTMLElement>()), labels = useRef<Label[]>([]), pick = useRef(onPick), light = useTheme((s) => s.light);
   const [failed, setFailed] = useState(false), [ready, setReady] = useState(false), [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -201,8 +188,11 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
   const zoom = (f: number) => { const s = stage.current; if (!s) return; const d = s.camera.position.clone().sub(s.controls.target); s.camera.position.copy(s.controls.target).addScaledVector(d, THREE.MathUtils.clamp(d.length() * f, 12, FAR) / d.length()); s.controls.update(); s.draw(); };
   const turn = (a: number) => { const s = stage.current; if (!s) return; s.camera.position.sub(s.controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), a).add(s.controls.target); s.controls.update(); s.draw(); };
 
-  if (failed) return <Notice>This browser cannot show the 3D model. The Locations page has the same information as a table.</Notice>;
+  if (failed) return <div className="space-y-3">{menu}<Notice>This browser cannot show the 3D model. The Locations page has the same information as a table.</Notice></div>;
   const floorButton = (on: boolean) => cn("min-h-11 min-w-12 rounded-md border bg-card px-2 font-mono sm:px-3 text-sm font-medium hover:bg-raised", on && "border-accent bg-raised text-accent");
+  /** Beside the arrows, equally wide so that they stay in the middle. Below them where there is no room. */
+  const side = (on: boolean) => cn(floorButton(on), "order-1 flex w-31 items-center justify-center gap-2 font-sans @xl:order-none");
+  const tool = (label: string, Icon: LucideIcon, go: () => void, shape: string) => <button type="button" aria-label={label} title={label} onClick={go} className={cn("relative grid min-h-11 w-11 place-items-center bg-card hover:bg-raised focus-visible:z-10", shape)}><Icon aria-hidden className="size-4" /></button>;
   return (
     <div>
       <div className="relative">
@@ -218,10 +208,24 @@ export default function SiteScene({ map, focus, spot, onPick, onEdit }: { map: S
         {tip && <div className="pointer-events-none absolute z-10 max-w-56 rounded border bg-card px-2 py-1 text-xs shadow-lg" style={{ left: Math.max(4, Math.min(tip.x + 12, (host.current?.clientWidth ?? 0) - 228)), top: tip.y > 60 ? tip.y - 44 : tip.y + 16 }}>{tip.text}</div>}
       </div>
       <div ref={menus} className="absolute right-2 top-2 z-20 flex gap-1">
-        {!focused && <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
+        {menu ?? <Choose label="Buildings" all="All buildings" many="buildings" options={blocks.map((b) => ({ value: b.code, text: b.name, short: shortName(b) }))} chosen={picked} onChange={setPicked} />}
         <Choose label="Levels" all="All levels" many="levels" options={floors.map((l) => ({ value: l, text: levelName(l) }))} chosen={wanted} onChange={setPressed} />
       </div></div>
-      <div className="mt-2 flex flex-wrap gap-1"><button type="button" aria-pressed={moving} onClick={() => setMoving(!moving)} className={cn(floorButton(moving), "flex items-center gap-2 font-sans")}>{moving ? <Move aria-hidden className="size-4" /> : <Rotate3d aria-hidden className="size-4" />}{moving ? "Drag moves" : "Drag turns"}</button>{onEdit && <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className={cn(floorButton(editing), "flex items-center gap-2 font-sans")}><Pencil aria-hidden className="size-4" />Edit</button>}{([["Move left", ArrowLeft, () => shift(-1, 0)], ["Move right", ArrowRight, () => shift(1, 0)], ["Move up", ArrowUp, () => shift(0, 1)], ["Move down", ArrowDown, () => shift(0, -1)], ["Turn left", RotateCw, () => turn(-Math.PI / 8)], ["Turn right", RotateCcw, () => turn(Math.PI / 8)], ["Zoom in", Plus, () => zoom(0.8)], ["Zoom out", Minus, () => zoom(1.25)], ["Whole view", Maximize, look]] as const).map(([label, Icon, go]) => <button key={label} type="button" aria-label={label} title={label} onClick={go} className="grid size-11 place-items-center rounded-md border bg-card hover:bg-raised"><Icon aria-hidden className="size-4" /></button>)}</div>
+      <div className="@container mt-3"><div role="group" aria-label="Move the model" className="flex flex-wrap items-center justify-center gap-x-2 gap-y-3 @xl:gap-x-4">
+        <button type="button" aria-pressed={moving} onClick={() => setMoving(!moving)} className={side(moving)}>{moving ? <Move aria-hidden className="size-4" /> : <Rotate3d aria-hidden className="size-4" />}{moving ? "Drag moves" : "Drag turns"}</button>
+        <div className="flex w-full items-stretch justify-center gap-3 @xl:w-auto">
+          <div className="flex flex-col">{tool("Turn left", RotateCw, () => turn(-Math.PI / 8), "flex-1 rounded-t-md border")}{tool("Turn right", RotateCcw, () => turn(Math.PI / 8), "flex-1 rounded-b-md border border-t-0")}</div>
+          <div className="grid grid-cols-3">
+            {tool("Move up", ArrowUp, () => shift(0, 1), "col-start-2 rounded-t-md border border-b-0")}
+            {tool("Move left", ArrowLeft, () => shift(-1, 0), "col-start-1 row-start-2 rounded-l-md border border-r-0")}
+            {tool("Whole view", Maximize, look, "col-start-2 row-start-2 text-accent")}
+            {tool("Move right", ArrowRight, () => shift(1, 0), "col-start-3 row-start-2 rounded-r-md border border-l-0")}
+            {tool("Move down", ArrowDown, () => shift(0, -1), "col-start-2 row-start-3 rounded-b-md border border-t-0")}
+          </div>
+          <div className="flex flex-col">{tool("Zoom in", Plus, () => zoom(0.8), "flex-1 rounded-t-md border")}{tool("Zoom out", Minus, () => zoom(1.25), "flex-1 rounded-b-md border border-t-0")}</div>
+        </div>
+        {onEdit ? <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className={side(editing)}><Pencil aria-hidden className="size-4" />Edit</button> : <span aria-hidden className="hidden w-31 @xl:block" />}
+      </div></div>
       {editing && onEdit && <p role="status" className="mt-2 text-sm">Select a panel in the picture to change its name, room, wall or corridor, position or details.{!layers.length && !square && " Choose a level first to see the names."}</p>}
       <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3"><div role="group" aria-label="See from" className="flex flex-wrap items-center gap-1"><span className="mr-1 text-sm text-muted">See from</span>{WALLS.map((w) => <button key={w} type="button" onClick={() => stand(w)} className={cn(floorButton(false), "font-sans")}>{name(w)}</button>)}</div><DirectionSwitch /></div>
       {(layers.length > 0 || square) && <p className="mt-2 text-sm text-muted">Zoom in to see more names. Select a name to open its record.</p>}

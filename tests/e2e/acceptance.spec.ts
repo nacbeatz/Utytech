@@ -217,6 +217,15 @@ test("Verify sits beside Not yet verified, asks for evidence and is for administ
   for (const role of ["engineer", "viewer"]) { await page.context().clearCookies(); await signIn(page, role); await page.goto("/equipment/UT-DPG.3"); await expect(page.getByText("Not yet verified").first()).toBeVisible(); await expect(page.getByRole("button", { name: /^Verify/ })).toHaveCount(0); }
 });
 
+for (const width of [320, 1600]) for (const role of ["administrator", "viewer"]) test(`the arrows of the 3D model form a cross in the middle for ${role} at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 }); await signIn(page, role); await page.goto("/locations?building=UTB"); await expect(page.getByTestId("site-model")).toHaveAttribute("data-ready", "true");
+  const group = page.getByRole("group", { name: "Move the model" }), at = async (name: string) => { const b = (await group.getByRole("button", { name }).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2, h: b.height, w: b.width }; }, all = (await group.boundingBox())!;
+  const [up, down, left, right, mid, inn, out, l, r] = [await at("Move up"), await at("Move down"), await at("Move left"), await at("Move right"), await at("Whole view"), await at("Zoom in"), await at("Zoom out"), await at("Turn left"), await at("Turn right")], same = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1.5);
+  same(mid.x, all.x + all.width / 2); same(up.x, mid.x); same(down.x, mid.x); same(left.y, mid.y); same(right.y, mid.y); same(mid.x - left.x, right.x - mid.x); same(mid.y - up.y, down.y - mid.y);
+  same(inn.x, out.x); expect(inn.y).toBeLessThan(out.y); same(l.x, r.x); expect(l.y).toBeLessThan(r.y); same(mid.x - l.x, inn.x - mid.x); for (const b of [up, down, left, right, mid, inn, out, l, r]) { expect(b.h).toBeGreaterThanOrEqual(44); expect(b.w).toBeGreaterThanOrEqual(44); }
+  await noOverflow(page); if (process.env.SHOT) { await group.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/pad-${role}-${width}.png` }); }
+});
+
 for (const width of [320, 1280]) test(`the roof is a level in the table and in the 3D model at ${width} px`, async ({ page }) => {
   // Added to the answer only, so the other tests keep their data.
   await page.route("**/api/locations/map", async (route) => { const r = await route.fetch(), map = await r.json(), one = map.items.find((i: any) => i.building === "UTB"); map.items = map.items.filter((i: any) => !i.roof); map.items.push(...["ROOF-DP1", "ROOF-DP2"].map((id) => ({ ...one, _id: id, equipmentId: id, zone: "Y2", levelM: null, roof: true, verified: true, wall: null, position: null, roomId: null, place: "Roof of utility building" }))); await route.fulfill({ response: r, json: map }); });
@@ -231,7 +240,7 @@ for (const width of [320, 1280]) test(`locations lead from building to square to
   await page.setViewportSize({ width, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations");
   await page.getByRole("button", { name: /^Y1, level \+5\.5 m: 2 items/ }).click(); await expect(page.getByRole("heading", { name: "Low voltage room" })).toBeVisible(); await noOverflow(page);
   await page.getByRole("listitem").getByRole("link", { name: /^UT-MDP/ }).click(); await expect(page).toHaveURL(/equipment\/UT-MDP/); await page.getByRole("link", { name: "UTB-Y1-5.5-LVR" }).first().click(); await expect(page.getByRole("heading", { name: "Zone Y1, level +5.5 m" })).toBeVisible();
-  await page.getByRole("button", { name: /^Furnace building 20/ }).click(); await expect(page.getByText("No equipment is recorded in this building yet.")).toBeVisible();
+  await building(page, "Furnace building 20"); await expect(page.getByText("No equipment is recorded in this building yet.")).toBeVisible();
 });
 
 for (const width of [320, 1280]) test(`a registered transformer leads to its panel and back at ${width} px`, async ({ page }) => {
@@ -257,6 +266,8 @@ for (const width of [320, 1280]) test(`the 3D model leads from the dashboard to 
 });
 
 /** Ticks entries in a dropdown list of the 3D model, then closes it. */
+/** Chooses in the list of buildings, which then closes. */
+async function building(page: Page, name: string) { await page.getByRole("button", { name: /^Building: / }).click(); await page.getByRole("menuitemradio", { name }).click(); await expect(page.getByRole("menu")).toHaveCount(0); await expect(page.getByRole("button", { name: `Building: ${name}` })).toBeVisible(); }
 async function choose(page: Page, list: "Buildings" | "Levels", ...entries: string[]) {
   await page.getByRole("button", { name: new RegExp(`^${list}: `) }).click(); const menu = page.getByRole("menu");
   for (const name of entries) await menu.getByRole("menuitemcheckbox", { name, exact: true }).click();
@@ -333,12 +344,17 @@ for (const width of [320, 1280]) test(`add, duplicate and rename equipment at ${
   await page.goto(`/equipment/${id}-B`); await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${id}-C`); await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/equipment"); await expect(page.getByText(/items$/)).toBeVisible(); await expect(page.getByRole("button", { name: "New equipment" })).toHaveCount(0); await page.goto(`/equipment/${id}`); await expect(page.getByRole("heading", { level: 1 })).toHaveText(id); await expect(page.getByRole("button", { name: "Duplicate" })).toHaveCount(0);
 });
 
+test("a browser without 3D can still choose a building", async ({ page }) => {
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; }); await page.setViewportSize({ width: 320, height: 800 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB");
+  await expect(page.getByText("This browser cannot show the 3D model.")).toBeVisible(); await building(page, "Furnace building 20"); await expect(page).toHaveURL(/building=F20/); await expect(page.getByRole("heading", { level: 2, name: "Furnace building 20" })).toBeVisible(); await noOverflow(page);
+});
+
 for (const width of [320, 1280]) test(`all places shows the whole site at ${width} px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB"); const tabs = page.getByRole("navigation", { name: "Buildings" }), model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true");
-  await expect(tabs.getByText("Other places")).toHaveCount(0); await tabs.getByRole("button", { name: /^All places/ }).click(); await expect(tabs.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true"); await expect(page).toHaveURL(/building=all/);
-  // The total is the sum of the rows and the number on the tab, and the model shows more than one building.
-  const table = page.getByRole("table", { name: "Number of items per building" }), numbers = (await table.locator("tbody td:nth-of-type(1)").allInnerTexts()).map(Number), total = numbers.reduce((a, b) => a + b, 0); expect(numbers.length).toBeGreaterThan(1); await expect(table.locator("tfoot td").first()).toHaveText(String(total)); await expect(tabs.getByRole("button", { name: /^All places/ })).toHaveText(`All places ${total}`);
-  await expect(model.getByRole("button", { name: "3D model: Utility building" })).toBeAttached(); await expect(page.getByRole("button", { name: "Buildings: All buildings" })).toBeVisible(); await noOverflow(page);
+  await page.setViewportSize({ width, height: 900 }); await signIn(page, "viewer"); await page.goto("/locations?building=UTB"); const list = page.getByRole("button", { name: /^Building: / }), model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true");
+  await expect(list).toHaveAccessibleName("Building: Utility building"); await list.click(); await expect(page.getByRole("menuitemradio", { name: "Other places" })).toHaveCount(0); await expect(page.getByRole("menuitemradio", { name: "Utility building" })).toBeChecked(); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/building-${width}.png` }); await page.keyboard.press("Escape"); await building(page, "All places"); await expect(page).toHaveURL(/building=all/);
+  // The total is the sum of the rows and the number in the list, and the model shows more than one building.
+  const table = page.getByRole("table", { name: "Number of items per building" }), numbers = (await table.locator("tbody td:nth-of-type(1)").allInnerTexts()).map(Number), total = numbers.reduce((a, b) => a + b, 0); expect(numbers.length).toBeGreaterThan(1); await expect(table.locator("tfoot td").first()).toHaveText(String(total)); await list.click(); await expect(page.getByRole("menuitemradio", { name: "All places" })).toHaveText(`All places${total}`); await page.keyboard.press("Escape");
+  await expect(model.getByRole("button", { name: "3D model: Utility building" })).toBeAttached(); await expect(list).toHaveCount(1); await noOverflow(page);
   await table.getByRole("button", { name: "Utility building" }).click(); await expect(page).toHaveURL(/building=UTB/); await expect(page.getByRole("heading", { level: 2, name: "Utility building" })).toBeVisible();
   // Old links to places without a building still lead somewhere useful.
   await page.goto("/locations?building=none&zone=none&level=none"); await expect(page.getByRole("heading", { level: 2, name: "All places" })).toBeVisible();
@@ -363,7 +379,7 @@ for (const width of [700, 1280, 1920]) test(`every page uses the full width at $
 
 for (const width of [320, 1280]) test(`make a room, put panels in it by number, and see it in 3D at ${width} px`, async ({ page }) => {
   const box = page.getByRole("dialog"), model = page.getByTestId("site-model"), n = String(width), name = `Pump room ${n}`, level = width === 320 ? "9" : "5.5", levelName = width === 320 ? "+9.0 m" : "+5.5 m"; await page.setViewportSize({ width, height: 900 }); await signIn(page, "administrator");
-  await page.goto("/rooms"); await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zones & Rooms"); await page.getByRole("button", { name: /^Furnace building 20/ }).click(); await page.getByRole("button", { name: `Add room in A2-1, ${levelName}` }).click(); await box.getByLabel("Room name").fill(name); await expect(box.getByLabel("Building")).toHaveValue("F20"); await expect(box.getByLabel("Zone").first()).toHaveValue("A2-1"); await expect(box.getByLabel("Level")).toHaveValue(level); await expect(box.getByRole("button", { name: "Add room" })).toBeDisabled(); await box.getByRole("combobox", { name: /^Wall/ }).selectOption("back"); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/room-${n}.png` }); await box.getByRole("button", { name: "Add room" }).click(); await expect(box).toHaveCount(0); await expect(page.getByRole("link", { name })).toBeVisible();
+  await page.goto("/rooms"); await expect(page.getByRole("heading", { level: 1 })).toHaveText("Zones & Rooms"); await building(page, "Furnace building 20"); await page.getByRole("button", { name: `Add room in A2-1, ${levelName}` }).click(); await box.getByLabel("Room name").fill(name); await expect(box.getByLabel("Building")).toHaveValue("F20"); await expect(box.getByLabel("Zone").first()).toHaveValue("A2-1"); await expect(box.getByLabel("Level")).toHaveValue(level); await expect(box.getByRole("button", { name: "Add room" })).toBeDisabled(); await box.getByRole("combobox", { name: /^Wall/ }).selectOption("back"); await noOverflow(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/room-${n}.png` }); await box.getByRole("button", { name: "Add room" }).click(); await expect(box).toHaveCount(0); await expect(page.getByRole("link", { name })).toBeVisible();
   const room = box.getByRole("combobox", { name: /^Room/ }), wall = box.getByRole("combobox", { name: /^Wall/ }), position = box.getByRole("combobox", { name: /^Position/ });
   for (const [id, at] of [["B", "2"], ["A", "1"]] as const) { await page.goto("/equipment"); await page.getByRole("button", { name: "New equipment" }).click(); await box.getByLabel("Identifier").fill(`R${n}-${id}`); await expect(wall).toBeDisabled(); await room.selectOption({ label: name }); await expect(wall).toHaveValue("back"); await expect(position.locator("option[value='2']")).toHaveText(id === "A" ? `2 (R${n}-B)` : "2"); await position.selectOption(at); await noOverflow(page); await box.getByRole("button", { name: "Add equipment" }).click(); await expect(page.getByRole("heading", { level: 1 })).toHaveText(`R${n}-${id}`); await expect(page.getByRole("main")).toContainText(name); }
   await page.goto(`/locations?building=F20&zone=A2-1&level=${level}`); await expect(model).toHaveAttribute("data-ready", "true"); await expect(model.locator("a")).toHaveText([`2R${n}-B`, `1R${n}-A`].sort((a, b) => a.slice(1).localeCompare(b.slice(1)))); await expect(model.getByText(name)).toHaveCount(1); await expect(page.getByText("Back wall, 1")).toBeVisible(); await noOverflow(page);

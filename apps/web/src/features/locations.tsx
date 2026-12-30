@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { useCan, useGet } from "@/hooks/index.ts";
 import { Badge, Button, Card, CardTitle, cn, Empty, ErrorNote, Loading, PageTitle } from "@/components/ui.tsx";
 import { equipmentUrl, levelName, levelText } from "@/components/records.tsx";
 import { num } from "@/services/format.ts";
-import { byPlace, hasParts, key, levelOf, levelsOf, ROOF, zoneTitle, zoneUse, type MapItem, type SiteMap, type Spot } from "./site-layout.ts";
+import { ChooseOne } from "./choose.tsx";
+import { byPlace, hasParts, key, levelOf, levelsOf, ROOF, shortName, zoneTitle, zoneUse, type MapItem, type SiteMap, type Spot } from "./site-layout.ts";
 import { EquipmentDialog, type FormTarget } from "./equipment-form.tsx";
 import { CompassForm, PlaceOnWall, useDirections } from "./directions.tsx";
 import { wallText } from "./rooms.tsx";
@@ -14,11 +15,11 @@ import { SiteModel } from "./site-model.tsx";
 const ALL = "all", BESIDE = "grid grid-cols-1 items-start gap-4 min-[1100px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
 
 /** The whole site: every building with its numbers, and what stands in none of them. */
-function AllPlaces({ data, onPick }: { data: SiteMap; onPick: (s: Spot) => void }) {
+function AllPlaces({ data, menu, onPick }: { data: SiteMap; menu: ReactNode; onPick: (s: Spot) => void }) {
   const loose = data.items.filter((i) => !i.building), cell = "py-2 text-right tabular-nums";
   const rows = [...data.buildings.filter((b) => b.code), ...(loose.length ? [{ code: null, name: "Not in one of these buildings" }] : [])].map((b) => { const own = data.items.filter((i) => i.building === b.code); return { ...b, items: own.length, wall: own.filter((i) => i.wall).length, confirmed: own.filter((i) => i.verified).length }; });
   const sum = (k: "items" | "wall" | "confirmed") => num(rows.reduce((n, r) => n + r[k], 0));
-  return <><div className={BESIDE}><Card><CardTitle>3D model</CardTitle><SiteModel map={data} onPick={onPick} /></Card>
+  return <><div className={BESIDE}><Card><CardTitle>3D model</CardTitle><SiteModel map={data} menu={menu} onPick={onPick} /></Card>
     <Card><CardTitle>All places</CardTitle><table className="w-full text-sm"><caption className="sr-only">Number of items per building</caption>
       <thead><tr className="border-b text-xs text-muted"><th scope="col" className="py-2 text-left font-medium">Building</th><th scope="col" className="py-2 text-right font-medium">Items</th><th scope="col" className="py-2 text-right font-medium">Placed</th><th scope="col" className="py-2 text-right font-medium">Confirmed</th></tr></thead>
       <tbody className="divide-y">{rows.map((r) => <tr key={key(r.code)}><th scope="row" className="text-left font-medium">{r.code ? <button type="button" className="min-h-11 text-left text-accent hover:underline" onClick={() => onPick({ building: r.code! })}>{r.name}</button> : <span className="flex min-h-11 items-center">{r.name}</span>}</th><td className={cell}>{num(r.items)}</td><td className={cell}>{num(r.wall)}</td><td className={cell}>{num(r.confirmed)}</td></tr>)}</tbody>
@@ -31,10 +32,9 @@ export function LocationsPage() {
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Loading />;
   const wanted = params.get("building"), known = data.buildings.filter((b) => b.code), building = known.find((b) => b.code === wanted) ?? known[0], all = wanted === ALL || wanted === "none" || !building;
-  const head = <><PageTitle sub={`Where the documents say each panel and machine stands. ${all ? "Choose a building." : "Choose a building, then a square."}`}>Locations</PageTitle>
-    <nav aria-label="Buildings" className="mb-4 flex flex-wrap gap-2">{[...known.map((b) => ({ code: b.code!, name: b.name, count: data.items.filter((i) => i.building === b.code).length })), { code: ALL, name: "All places", count: data.items.length }].map((b) => { const on = all ? b.code === ALL : b.code === building.code; return <button key={b.code} type="button" aria-pressed={on} onClick={() => setParams({ building: b.code })} className={cn("min-h-11 rounded-md border bg-card px-3 text-sm font-medium hover:bg-raised", on && "border-accent bg-raised text-accent")}>{b.name} <span className="text-muted">{num(b.count)}</span></button>; })}</nav></>;
+  const head = <PageTitle sub={`Where the documents say each panel and machine stands. ${all ? "Choose a building." : "Choose a building, then a square."}`}>Locations</PageTitle>, menu = <ChooseOne label="Building" chosen={all ? ALL : building.code!} onChange={(code) => setParams({ building: code })} options={[{ value: ALL, text: "All places", count: num(data.items.length) }, ...known.map((b) => ({ value: b.code!, text: b.name, short: shortName({ code: b.code!, name: b.name }), count: num(data.items.filter((i) => i.building === b.code).length) }))]} />;
   const missing = data.missing > 0 && <p className="text-sm text-muted"><Link className="text-accent hover:underline" to="/equipment?location=missing">{num(data.missing)} items without a location</Link> are not on this page.</p>;
-  if (all) return <>{head}<div className="space-y-4"><AllPlaces data={data} onPick={(s) => setParams({ ...s })} /><CompassForm />{missing}</div></>;
+  if (all) return <>{head}<div className="space-y-4"><AllPlaces data={data} menu={menu} onPick={(s) => setParams({ ...s })} /><CompassForm />{missing}</div></>;
   const items = data.items.filter((i) => i.building === building.code), zone = params.get("zone"), level = params.get("level");
   const zones: (string | null)[] = [...building.zones, ...(items.some((i) => i.zone === null) ? [null] : [])], levels: (number | null)[] = [...levelsOf(building, items), ...(items.some((i) => levelOf(i) === null) ? [null] : [])];
   const at = (z: string | null, l: number | null) => items.filter((i) => i.zone === z && levelOf(i) === l);
@@ -46,7 +46,7 @@ export function LocationsPage() {
   return (
     <>{head}
       <div className="space-y-4">
-        <div className={BESIDE}><Card><CardTitle>3D model</CardTitle><SiteModel map={data} focus={key(building.code)} spot={zone && level ? { building: key(building.code), zone, level } : undefined} onPick={(s: Spot) => setParams({ ...s })} /></Card>
+        <div className={BESIDE}><Card><CardTitle>3D model</CardTitle><SiteModel map={data} menu={menu} focus={key(building.code)} spot={zone && level ? { building: key(building.code), zone, level } : undefined} onPick={(s: Spot) => setParams({ ...s })} /></Card>
         <div className="min-w-0 space-y-4"><Card><CardTitle>{building.name}</CardTitle>
           {!items.length && <p className="mb-3 text-sm text-warn-text">No equipment is recorded in this building yet.</p>}
           <table className="w-full table-fixed border-separate border-spacing-1 text-center text-sm">
