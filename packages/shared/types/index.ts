@@ -58,9 +58,12 @@ export const compassPoint = (bearing: number) => ["North", "North-east", "East",
 
 export const DEVICE_TYPES = ["MCB", "MCCB", "ACB", "FUSE", "RCD", "OVERLOAD_RELAY", "MOTOR_PROTECTION_SWITCH", "ELECTRONIC_TRIP_UNIT"] as const;
 
-/** What a circuit feeds, as chosen by a person: another panel, or an end load. */
-export const FED_TYPES = { panel: "Panel", fan: "Fan", motor: "Motor", pump: "Pump", lighting: "Lighting", sockets: "Sockets", heating: "Heating", conveyor: "Conveyor", other: "Other load" } as const;
+/** What a circuit feeds, as chosen by a person: another panel, a transformer or busbar on the way, or an end load. */
+export const FED_TYPES = { panel: "Panel", transformer: "Transformer", busbar: "Busbar", fan: "Fan", motor: "Motor", pump: "Pump", lighting: "Lighting", sockets: "Sockets", heating: "Heating", conveyor: "Conveyor", other: "Other load" } as const;
 export type FedType = keyof typeof FED_TYPES;
+/** These pass the power on, so they are not end loads. */
+export const PASSES_ON = ["panel", "transformer", "busbar"] as const;
+export type Feeds = (typeof PASSES_ON)[number] | "load";
 
 export const SYMPTOMS = {
   no_power: "No power",

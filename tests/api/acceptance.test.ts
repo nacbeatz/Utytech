@@ -373,19 +373,20 @@ describe("technical corrections", () => {
   });
   it("a circuit feeds a panel or an end load: a new panel is registered and linked, an end load is not", async () => {
     const admin = ctx.as("administrator"), v = ctx.as("viewer"), url = "/equipment/BH-MDP/circuits", add = async (b: object, status = 201) => (await admin.post(url).send({ reason: "Drawing", ...b }).expect(status)).body;
-    const fan = await add({ destinationText: "Extract EF77", fedType: "fan" }); expect(fan).toMatchObject({ fedType: "fan", feedsPanel: false, destination: null });
-    const panel = await add({ destinationText: "NEW-DP7", fedType: "panel" }); expect(panel).toMatchObject({ fedType: "panel", feedsPanel: true, destination: { equipmentId: "NEW-DP7", category: "DP" } });
+    const fan = await add({ destinationText: "Extract EF77", fedType: "fan" }); expect(fan).toMatchObject({ fedType: "fan", feeds: "load", destination: null });
+    const panel = await add({ destinationText: "NEW-DP7", fedType: "panel" }); expect(panel).toMatchObject({ fedType: "panel", feeds: "panel", destination: { equipmentId: "NEW-DP7", category: "DP" } });
     expect((await v.get("/equipment/NEW-DP7")).body).toMatchObject({ location: null, verificationStatus: "needs_review", upstream: [{ source: { equipmentId: "BH-MDP" } }] }); expect(await AuditLog.findOne({ action: "equipment.create", entityId: panel.destination._id }).lean()).toMatchObject({ reason: "Drawing" });
     const again = await add({ destinationText: "new-dp7", fedType: "panel", feederReference: "Z2" }); expect(again.destination._id).toBe(panel.destination._id);
     await add({ destinationText: "X", fedType: "toaster" }, 400); await add({ destinationText: "P".repeat(130), fedType: "panel" }, 400); await add({ destinationText: "BH-MDP", fedType: "panel" }, 400);
     expect(await add({ destinationText: "Spare", fedType: "panel" })).toMatchObject({ kind: "spare", fedType: null, destination: null }); await v.get("/equipment/Spare").expect(404);
     expect((await v.get("/search?q=fan")).body.circuits.map((c: any) => c._id)).toContain(fan._id);
     // Until someone chooses, the name decides, and choosing does not touch the name.
-    const named = async (t: string) => (await add({ destinationText: t })).feedsPanel;
-    for (const t of ["Stirrer Panel 3", "F10-X-PLC-2", "LIFT 7 PANEL F1-LP2", "AD-MDP"]) expect(await named(t), t).toBe(true); for (const t of ["TEMP HEAT UP BURNERS-1", "Panel room lighting", "Conveyor C1932", "UT-COMP7-6", "160A BUSBAR IN THE PANEL"]) expect(await named(t), t).toBe(false);
+    const named = async (t: string) => (await add({ destinationText: t })).feeds;
+    for (const t of ["Stirrer Panel 3", "F10-X-PLC-2", "LIFT 7 PANEL F1-LP2", "AD-MDP"]) expect(await named(t), t).toBe("panel"); for (const t of ["TEMP HEAT UP BURNERS-1", "Panel room lighting", "Conveyor C1932", "UT-COMP7-6", "BOOSTING TRANSFORMER CORRIDOR LIGHTING", "FURNACE PS05 BUSBAR LIGHTING"]) expect(await named(t), t).toBe("load"); expect(await named("FH-10-1.1 Transformer")).toBe("transformer"); expect(await named("160A BUSBAR IN THE PANEL")).toBe("busbar");
+    expect(await add({ destinationText: "Unit QT", fedType: "transformer" })).toMatchObject({ fedType: "transformer", feeds: "transformer", destination: null });
     const c = await add({ destinationText: "Mixer QX" }), put = async (b: object, status = 200) => (await admin.patch(`/circuits/${c._id}`).send({ revision: (await v.get(`/circuits/${c._id}`)).body.revision, reason: "Seen on site", ...b }).expect(status)).body;
     await ctx.as("engineer").patch(`/circuits/${c._id}`).send({ revision: 0, reason: "x", fedType: "panel" }).expect(403);
-    expect(await put({ fedType: "motor" })).toMatchObject({ fedType: "motor", feedsPanel: false, destinationText: "Mixer QX" }); expect(await put({ fedType: "panel" })).toMatchObject({ destination: { equipmentId: "Mixer QX" }, feedsPanel: true });
+    expect(await put({ fedType: "motor" })).toMatchObject({ fedType: "motor", feeds: "load", destinationText: "Mixer QX" }); expect(await put({ fedType: "panel" })).toMatchObject({ destination: { equipmentId: "Mixer QX" }, feeds: "panel" });
     expect(await put({ destinationEquipmentId: null })).toMatchObject({ destination: null }); expect(await put({ destinationText: "Spare" })).toMatchObject({ kind: "spare", fedType: null }); await put({ fedType: "fan" }, 400);
   });
   it("an administrator names the load of a circuit without a destination, search finds it, and a blank cell does not erase it", async () => {

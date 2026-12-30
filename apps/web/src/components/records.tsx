@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, FileSpreadsheet, MapPin, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router";
-import { DEVICE_TYPES, FED_TYPES, type Provenance } from "@utilitytech/shared/types";
+import { DEVICE_TYPES, FED_TYPES, PASSES_ON, type Provenance } from "@utilitytech/shared/types";
 import { api, patch, post, type Circuit, type EquipmentSummary, type SiteLocation, type SourceRef, type Test } from "@/services/api.ts";
 import { useAct, useCan, useGet } from "@/hooks/index.ts";
 import { cableText, date, flagText, rowRef, testValue } from "@/services/format.ts";
@@ -39,7 +39,7 @@ export function LoadInput({ value, onChange, ...p }: { value: string; onChange: 
 }
 export const LOAD_HINT = "The exact identifier of registered equipment links to it";
 /** End loads and panels are drawn differently, so a person can say which it is. */
-export const FedSelect = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <Select value={value} onChange={(e) => onChange(e.target.value)}><option value="">Not chosen</option><option value="panel">Panel</option><optgroup label="End load">{Object.entries(FED_TYPES).filter(([k]) => k !== "panel").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</optgroup></Select>;
+export const FedSelect = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <Select value={value} onChange={(e) => onChange(e.target.value)}><option value="">Not chosen</option>{PASSES_ON.map((k) => <option key={k} value={k}>{FED_TYPES[k]}</option>)}<optgroup label="End load">{Object.entries(FED_TYPES).filter(([k]) => !PASSES_ON.some((x) => x === k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</optgroup></Select>;
 const PanelNote = ({ show }: { show: boolean }) => show ? <p className="text-sm text-muted">Give the panel its exact identifier. If it is not registered yet, it is added to Equipment, without a location.</p> : null;
 /** The panel's own supply and bus couplings are rows in the same list, but they are not loads. */
 export const loadIsOpen = (c: Circuit) => !c.assumedSupply && !c.documentedSupply && !c.incomerRow && c.kind !== "incomer" && c.kind !== "coupling";
