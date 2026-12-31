@@ -130,6 +130,9 @@ describe("documents and reports", () => {
     const f = await el.post("/fault-reports").send({ ...base, authorizationReference: "PTW-12", circuitId }).expect(201); expect(f.body.reportedByName).toBe("electrician");
     const other = (await el.get("/equipment/BH-MDP")).body._id; await el.post("/fault-reports").send({ ...base, equipmentId: other, circuitId, authorizationReference: "x" }).expect(404);
     await el.post("/fault-reports").send({ ...base, authorizationReference: "x", reportedBy: "a".repeat(24) }).expect(400);
+    const named = [(await el.get("/fault-reports")).body, (await el.get(`/equipment/${equipmentId}/fault-reports`)).body].map((b) => b.items.find((x: any) => x._id === f.body._id).circuitName);
+    const c = (await el.get(`/equipment/${equipmentId}/circuits?limit=100`)).body.items.find((x: any) => x._id === String(circuitId));
+    const label = [c.feederReference, c.destinationText].filter(Boolean).join(" · "); expect(label).not.toBe(""); expect(named).toEqual([label, label]);
     await el.post("/maintenance-records").send({ equipmentId, type: "repair", title: "Replace lamp" }).expect(201);
     expect((await el.get("/dashboard")).body.openMaintenanceIssues).toBe(2);
   });

@@ -46,6 +46,20 @@ test("an electrician can report a fault, a viewer cannot", async ({ page }) => {
   await page.context().clearCookies(); await signIn(page, "viewer"); await page.goto("/equipment/UT-DPG.3?tab=diagnosis"); await expect(page.getByText("2. Check what is documented")).toBeVisible(); await expect(page.getByText("4. Record what you found")).toHaveCount(0);
 });
 
+for (const width of [320, 1440]) test(`a fault report names the machine or feeder it is about at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 }); await signIn(page, "electrician"); const note = `Alarm on one machine ${width}`;
+  const label = await page.evaluate(async (note) => {
+    const h = { "x-requested-with": "utilitytech", "content-type": "application/json" }, get = (u: string) => fetch(`/api${u}`, { headers: h }).then((r) => r.json());
+    const e = await get("/equipment/UT-DPG.3"), c = (await get("/equipment/UT-DPG.3/circuits?limit=100")).items.find((x: any) => x.feederReference && x.destinationText);
+    const r = await fetch("/api/fault-reports", { method: "POST", headers: h, body: JSON.stringify({ equipmentId: e._id, circuitId: c._id, symptom: "control_fault", observations: note }) });
+    if (r.status !== 201) throw new Error(`HTTP ${r.status}`); return `${c.feederReference} · ${c.destinationText}`;
+  }, note);
+  for (const url of ["/faults", "/equipment/UT-DPG.3?tab=diagnosis"]) {
+    await page.goto(url); const row = page.getByRole("listitem").filter({ hasText: note }); await expect(row).toContainText(label); await noOverflow(page);
+    if (process.env.SHOT) { await row.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/fault-${url === "/faults" ? "list" : "panel"}-${width}.png` }); }
+  }
+});
+
 test("engineer guidance reaches electricians only after approval", async ({ page }) => {
   await signIn(page); await page.goto("/equipment/UT-DPG.3?tab=diagnosis"); await page.getByLabel("Symptom").selectOption("overheating");
   await page.getByText("Write guidance for this symptom").click(); await page.getByLabel("Title").fill("Test guide"); await page.getByLabel("Source document or procedure").fill("Test procedure 1"); await page.getByLabel("Steps").fill("Check the permit\nInform the engineer");

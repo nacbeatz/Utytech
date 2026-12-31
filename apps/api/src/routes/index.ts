@@ -102,11 +102,17 @@ export function apiRoutes(config: Config, store: FileStore) {
     const e = await Equipment.findOne({ _id: b.equipmentId, mergedIntoId: null }).lean(); if (!e) throw notFound("Equipment");
     if (b.circuitId && !await Circuit.exists({ _id: b.circuitId, $or: [{ sourceEquipmentId: e._id }, { destinationEquipmentId: e._id }] })) throw notFound("Circuit");
   };
+  /** Adds what the report's circuit feeds, or its feeder number, so a fault on one machine of a large panel can be told apart. */
+  const withCircuit = async (items: any[]) => {
+    const ids = items.map((f) => f.circuitId).filter(Boolean); if (!ids.length) return items.map((f) => ({ ...f, circuitName: null }));
+    const names = new Map((await Circuit.find({ _id: t({ $in: ids }) }).select("feederReference destinationText").lean()).map((c: any) => [String(c._id), [c.feederReference, c.destinationText].filter(Boolean).join(" · ") || null]));
+    return items.map((f) => ({ ...f, circuitName: names.get(String(f.circuitId)) ?? null }));
+  };
   r.get("/fault-reports", readReports, async (req, res) => {
     const q = parse(S.pageQuery.extend({ status: z.enum(["open", "in_progress", "resolved"]).optional() }), req.query);
     const page = await paged(FaultReport, q.status ? { status: q.status } : {}, q, { createdAt: -1 });
     const names = new Map((await Equipment.find({ _id: t({ $in: page.items.map((f: any) => f.equipmentId) }) }).select("equipmentId").lean()).map((e) => [String(e._id), e.equipmentId]));
-    res.json({ ...page, items: page.items.map((f: any) => ({ ...f, equipmentName: names.get(String(f.equipmentId)) ?? null })) });
+    res.json({ ...page, items: (await withCircuit(page.items)).map((f: any) => ({ ...f, equipmentName: names.get(String(f.equipmentId)) ?? null })) });
   });
   r.post("/fault-reports", write, async (req, res) => {
     const b = parse(S.faultReportSchema, req.body); await checkTargets(b);
@@ -128,7 +134,7 @@ export function apiRoutes(config: Config, store: FileStore) {
     await audit(actor(req), { action: "fault.photo", entity: "faultReport", entityId: f._id, changes: { documentId: d._id } });
     res.status(201).json(await Document.findById(d._id).lean());
   });
-  r.get("/equipment/:id/fault-reports", readReports, async (req, res) => { const e = await R.loadEquipment(ref.parse(req.params.id)); res.json(await paged(FaultReport, { equipmentId: e._id }, parse(S.pageQuery, req.query), { createdAt: -1 })); });
+  r.get("/equipment/:id/fault-reports", readReports, async (req, res) => { const e = await R.loadEquipment(ref.parse(req.params.id)); const page = await paged(FaultReport, { equipmentId: e._id }, parse(S.pageQuery, req.query), { createdAt: -1 }); res.json({ ...page, items: await withCircuit(page.items) }); });
   r.get("/equipment/:id/maintenance-records", readReports, async (req, res) => { const e = await R.loadEquipment(ref.parse(req.params.id)); res.json(await paged(MaintenanceRecord, { equipmentId: e._id }, parse(S.pageQuery, req.query), { createdAt: -1 })); });
   r.post("/maintenance-records", write, async (req, res) => {
     const b = parse(S.maintenanceSchema, req.body); await checkTargets(b);
