@@ -153,8 +153,11 @@ describe("specification §12 and §17", () => {
     try {
       await add(1, { destinationText: "Office lighting" }); await add(2, { destinationText: "TRF 9_2500kVA AF" }); await add(3, { destinationText: "LIFT 99 PANEL", kind: "spare" }); await add(4, { destinationText: "LIFT 98 PANEL", destinationEquipmentId: panel!._id }); await add(5, { destinationText: "STIRRER PANEL 9", fedType: "motor" });
       expect(await count()).toBe(before);
-      await add(6, { destinationText: "LIFT 97 PANEL" }); await add(7, { destinationText: "FH-99-1.1 Transformer" }); await add(8, { destinationText: "Rail QX", fedType: "busbar" });
-      expect(await count()).toBe(before + 3);
+      // Names that only look like a panel, a busbar inside its own panel and an arriving supply.
+      await add(9, { destinationText: "UT-COMP9.9-6 (ZR700 VSD) (BACK-UP)" }); await add(10, { destinationText: "PANEL ROOM PF09, HALLWAY PF11" }); await add(11, { destinationText: "200A BUSBAR IN THE PANEL" }); await add(12, { feederReference: "Aankomst (onbenoemd)", destinationText: "PCAB/ F10/F1- MDP-9/9N" });
+      expect(await count()).toBe(before);
+      await add(6, { destinationText: "LIFT 97 PANEL" }); await add(7, { destinationText: "FH-99-1.1 Transformer" }); await add(8, { destinationText: "Rail QX", fedType: "busbar" }); await add(13, { destinationText: "XX-UP9.1" });
+      expect(await count()).toBe(before + 4);
     } finally { await Circuit.deleteMany({ recordKey: /^count#/ }); }
   });
 });

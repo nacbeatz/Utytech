@@ -4,7 +4,7 @@ import { PASSES_ON } from "@utilitytech/shared/types";
 import type { createRoomSchema, deleteRoomSchema, patchRoomSchema, createCircuitSchema, deleteCircuitSchema, createEquipmentSchema, createTestSchema, patchCircuitSchema, patchEquipmentSchema, patchLocationSchema, siteSchema, wallsSchema } from "@utilitytech/shared/schemas";
 import { Cable, Circuit, Connection, Document, Equipment, FaultReport, InsulationTest, Location, MaintenanceRecord, ProtectionDevice, Room, SiteSetting, SourceRecord, t } from "../models/index.ts";
 import { HttpError, notFound } from "../middleware/errors.ts";
-import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, categoryFromId, feedsByName, parseCable, parseProtection, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
+import { feederTokens, idKey, looseKey, SUPPLY_SOURCE, INCOMER_ROW, classifyDescription, categoryFromId, feedsByName, nothingToRegister, parseCable, parseProtection, STANDBY_INLET, STANDBY_PANEL, LOCATION_CONVENTION, placeOf, placeText, ratingsOf, SITE_GRID, SITE_HEADING, OWNER_LINKS, transformerNote, supplyMark, parseLocationCode } from "../importers/normalize.ts";
 import { audit, type Actor } from "./audit.ts";
 
 export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -213,8 +213,8 @@ export async function dashboard() {
     Equipment.countDocuments(live), Circuit.countDocuments({}), Connection.countDocuments({}), Equipment.countDocuments({ ...live, locationId: null }), Equipment.countDocuments({ ...live, locationId: t({ $ne: null }), locationVerified: false }),
     InsulationTest.countDocuments({}), InsulationTest.countDocuments(testNeedsReview()), FaultReport.countDocuments({ status: t({ $ne: "resolved" }) }), MaintenanceRecord.countDocuments({ status: "open" }),
     Equipment.aggregate([{ $match: { mergedIntoId: null } }, { $group: { _id: "$category", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
-    // An end load, such as lighting, is not equipment that has to be registered. A supply of the panel is not something it feeds.
-    Circuit.find({ kind: "load", destinationEquipmentId: null }).select("destinationText fedType").lean().then((l: any[]) => l.filter((c) => feedsOf(c) !== "load" && !SUPPLY_SOURCE.test(c.destinationText ?? "")).length),
+    // An end load, such as lighting, is not equipment that has to be registered. A supply of the panel is not something it feeds, and a busbar inside it is no separate item.
+    Circuit.find({ kind: "load", destinationEquipmentId: null }).select("feederReference destinationText fedType").lean().then((l: any[]) => l.filter((c) => feedsOf(c) !== "load" && !nothingToRegister(c) && !SUPPLY_SOURCE.test(c.destinationText ?? "")).length),
     Equipment.aggregate([{ $match: { mergedIntoId: null } }, { $group: { _id: "$looseKey", items: { $push: { _id: "$_id", equipmentId: "$equipmentId" } }, n: { $sum: 1 } } }, { $match: { n: { $gt: 1 } } }, { $sort: { _id: 1 } }]),
     Document.countDocuments({ approvalStatus: "pending" }),
   ]);

@@ -143,12 +143,15 @@ export function classifyDescription(desc: string | null): { kind: "load" | "spar
  */
 export const SUPPLY_SOURCE = /^(TRF\s*\d+[_\s]+\d+\s*kVA\b|GEN\s*\d+$|AWH-generator$|(incomer\s+)?zonnepanelen$|from\b.*\bUPS\b|.*\bUPS output$)/i;
 
-/** "Boosting transformer corridor lighting" is lighting, whatever stands beside it. */
-const NAMES_LOAD = /light|verlicht|socket|stopcontact|heater|verwarm|\bfans?\b|va[ck]uu?m/i;
+/** "Boosting transformer corridor lighting" is lighting, whatever stands beside it. "PANEL ROOM PF09" is a room. */
+const NAMES_LOAD = /light|verlicht|socket|stopcontact|heater|verwarm|\bfans?\b|va[ck]uu?m|\bpanel room\b/i;
 const namesPanel = (text: string | null) => !!text && !/busbar|\bin the panel\b/i.test(text)
-  && (/\b(panel|cabinet)\b/i.test(text) || /(^|[\s-])(F?MCC|LCC|PLC|MDP|RIO)[-_.]?\d*\b/.test(text) || /(^|-)(DPG?|UPG?|UDP|AUP|LP)[-_.]?\d*\b/.test(text));
+  && (/\b(panel|cabinet)\b/i.test(text) || /(^|[\s-])(F?MCC|LCC|PLC|MDP|RIO)[-_.]?\d*\b/.test(text) || /(^|(?<!\b[Bb][Aa][Cc][Kk])-)(DPG?|UPG?|UDP|AUP|LP)[-_.]?\d*\b/.test(text));
 /** What a name in the workbook says that a circuit feeds, for as long as nobody has chosen. Everything unknown counts as an end load. */
 export const feedsByName = (text: string | null): Feeds => NAMES_LOAD.test(text ?? "") ? "load" : namesPanel(text) ? "panel" : /\b(transformers?|transfo|trafo)\b/i.test(text ?? "") ? "transformer" : /\bbus-?bars?\b/i.test(text ?? "") ? "busbar" : "load";
+
+/** Rows that are no separate item to register: the busbar inside the panel itself, and an arriving supply ("Aankomst"). Only the dashboard count leaves them out. */
+export const nothingToRegister = (c: { feederReference?: string | null; destinationText?: string | null }) => /\bbus-?bar in the panel\b/i.test(c.destinationText ?? "") || /^aankomst\b/i.test(c.feederReference ?? "");
 
 /** A panel's own row for its incoming side, such as "Incomer from TR-DP1.2" or "Spare Inlet TR-DPS". Listed as supply, not drawn: the map draws the feeder recorded at the supplying panel. */
 export const INCOMER_ROW = /^(incomer from|spare inlet)\b/i;
