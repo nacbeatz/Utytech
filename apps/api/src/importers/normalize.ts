@@ -223,7 +223,7 @@ export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = 
   UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] },
   // Site owner (29/12/2026): panels stand in a room on its right side at 0.0. No zones are known.
   AWH: { zones: [], levels: [0] },
-  // Site owner (31/12/2026): counted from the left, the Batch house side. The first is where Y1 and A1 start, with a panel at +9.0. The level of the others is assumed. The code BRG is ours; no document has one.
+  // Site owner (31/12/2026): counted from the left, the Batch house side. The first is where Y1 and A1 start, and all four are at +9.0. The code BRG is ours; no document has one.
   BRG: { zones: ["B1", "B2", "B3", "B4"], levels: [9] },
 };
 /** The place in a register line, without the level, footnote marks and phrases that only say it is unknown. */
