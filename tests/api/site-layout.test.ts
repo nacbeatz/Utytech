@@ -63,9 +63,10 @@ describe("3D model layout", () => {
   it("puts the four bridges between F10 and Utility, counted from the Batch house, the first at the start of Y1 and A1", () => {
     const s = siteLayout({ ...map, items: [{ ...item("tp", "BRG", "B1", 9), wall: "right" }], buildings: [{ code: "UTB", name: "U", zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9] }, { code: "F10", name: "F10", zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9] }, { code: "BRG", name: "Bridges", zones: ["B1", "B2", "B3", "B4"], levels: [9] }] });
     const c = (id: string) => s.cells.find((x) => x.id === `${id}|9`)!, a1 = c("F10|A1"), y1 = c("UTB|Y1"), all = ["B1", "B2", "B3", "B4"].map((z) => c(`BRG|${z}`)), one = all[0]!; clear(s.cells.map((r) => ({ ...r, h: 1 })));
-    for (const b of all) expect(b.x + b.w / 2).toBeCloseTo(a1.x - a1.w / 2); for (const b of all.slice(1)) expect(b.x - b.w / 2).toBeCloseTo(y1.x + y1.w / 2);
+    for (const b of all) expect(b.x + b.w / 2).toBeCloseTo(a1.x - a1.w / 2); for (const b of all) expect(b.x - b.w / 2).toBeCloseTo(y1.x + y1.w / 2);
     expect(all.map((b) => b.z)).toEqual(all.map((b) => b.z).sort((p, q) => q - p));
-    expect(one.z - one.d / 2).toBeCloseTo(y1.z + y1.d / 2); expect(Math.abs(one.z + one.d / 2 - a1.z - a1.d / 2)).toBeLessThan(0.2);
+    // Utility and F10 start on the same line, and the first bridge right behind it.
+    expect(y1.z + y1.d / 2).toBeCloseTo(a1.z + a1.d / 2); expect(Math.abs(one.z + one.d / 2 - a1.z - a1.d / 2)).toBeLessThan(0.2); clear([...s.links, ...s.cells.filter((x) => x.building !== "BRG")].map((r) => ({ ...r, h: 1 })));
     expect(one.items.map((i) => i.equipmentId)).toEqual(["tp"]); const [box] = furnish(one).boxes; expect(box!.z).toBeLessThan(0); expect(box!.w).toBeGreaterThan(box!.d); expect(zoneTitle("BRG", "B1")).toBe("B1, First bridge");
   });
   it("never lets two buildings overlap", () => {

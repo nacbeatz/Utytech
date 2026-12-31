@@ -284,7 +284,8 @@ for (const width of [320, 1280]) test(`a panel in the first bridge is on the map
   await page.setViewportSize({ width, height: 1000 }); await signIn(page, "viewer"); await page.goto("/locations?building=all"); const model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true"); await page.waitForTimeout(700); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/bridge-all-${width}.png` });
   await page.getByRole("table").getByRole("button", { name: "Bridges between F10 and Utility" }).click(); await expect(page).toHaveURL(/building=BRG/); await expect(page.getByRole("columnheader", { name: "B1 First bridge" })).toBeVisible();
   await page.getByRole("button", { name: "B1, level +9.0 m: 1 item, 1 confirmed on site" }).click(); await expect(page.getByRole("heading", { name: "Zone B1, First bridge, level +9.0 m" })).toBeVisible(); await expect(page.getByRole("listitem").getByRole("link", { name: /^F2-TP1/ })).toContainText("Right wall"); await expect(model.locator("a")).toHaveText(["F2-TP1"]); await noOverflow(page);
-  if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/bridge-one-${width}.png` }); }
+  if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/bridge-one-${width}.png` });
+    await page.goto("/"); await expect(model).toHaveAttribute("data-ready", "true"); await choose(page, "Buildings", "Utility building", "Furnace building 10", "Bridges between F10 and Utility"); await page.waitForTimeout(900); await model.screenshot({ path: `${process.env.SHOT}/bridge-near-${width}.png` }); }
 });
 
 /** Ticks entries in a dropdown list of the 3D model, then closes it. */

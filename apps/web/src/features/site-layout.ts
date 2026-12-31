@@ -47,16 +47,17 @@ const hall = (x0: number, x1: number, a4: [number, number]): Record<string, Corn
 const PLAN: Record<string, Record<string, Corners>> = {
   // A4 is one area on the plan, between the two A3 areas. Each furnace building keeps its own records, so each gets the half on its side.
   F20: hall(527.6, 670.5, [476.4, 527.6]), F10: hall(282.3, 425.2, [425.2, 476.4]),
-  UTB: { Y1: [448.2, 460.7, 504.8, 549.5], Y2: [448.2, 549.5, 504.8, 627], Y3: [448.2, 627, 504.8, 691], Y4: [448.2, 691, 504.8, 803.2] },
+  // Site owner (31/12/2026): Utility starts on the same line as the furnace buildings. The plan draws a passage across its first 4 m.
+  UTB: { Y1: [448.2, 443.9, 504.8, 549.5], Y2: [448.2, 549.5, 504.8, 627], Y3: [448.2, 627, 504.8, 691], Y4: [448.2, 691, 504.8, 803.2] },
   BAH: { none: [460.9, 187.9, 491.9, 299.2] }, DSB: { none: [178, 141.5, 190, 233.5] }, GUH: { none: [281.4, 1488.8, 310.1, 1585.4] },
   AWH: { none: [315, 922.3, 648, 1167.5] },
-  // The four passages on the plan. The first runs along the end of Y1 to F20; the half on the side of F10 is drawn.
-  BRG: { B1: [425.2, 444.1, 476.4, 460.7], B2: [425.2, 539.9, 448.2, 552.2], B3: [425.2, 635.2, 448.2, 647.7], B4: [425.2, 746.7, 448.2, 759] },
+  // The four passages on the plan. The first is where Y1 and A1 start.
+  BRG: { B1: [425.2, 444.1, 448.2, 460.7], B2: [425.2, 539.9, 448.2, 552.2], B3: [425.2, 635.2, 448.2, 647.7], B4: [425.2, 746.7, 448.2, 759] },
 };
 /** On the plan, but without equipment in the documents. */
 const LANDMARKS: [string, string, Corners][] = [["WH", "Automated warehouse", PLAN.AWH!.none!], ["FS2", "Filtration systems 2", [587.3, 332.6, 669.3, 443.3]], ["FS1", "Filtration systems 1", [281, 332.4, 362.9, 443.1]], ["CT2", "Cullet tower 2", [529.6, 366.9, 564.1, 443.9]], ["CT1", "Cullet tower 1", [388.7, 366.9, 423.2, 443.9]], ["CS2", "Cullet storage area 2", [597.4, 177.8, 664.1, 291.9]], ["CS1", "Cullet storage area 1", [287.9, 155.6, 355.2, 291.7]], ["UG", "Underground gallery", [543, 292, 551, 366.9]], ["UG", "Underground gallery", [402, 292, 410, 366.9]]];
 /** The passages between the halls, the one to the Batch house, the wide end of the Batch house, and the rest of the underground galleries. */
-const LINKS: Corners[] = [[425.2, 444.1, 527.6, 460.7], ...[[539.9, 552.2], [635.2, 647.7], [746.7, 759]].flatMap(([a, b]): Corners[] => [[425.2, a!, 448.2, b!], [504.8, a!, 527.6, b!]]), [461.3, 299.2, 491.5, 356.2], [469.3, 356.2, 483.5, 444.1], [420.6, 164.7, 532.2, 187.9], [355.2, 292, 402, 300], [551, 292, 597.4, 300]];
+const LINKS: Corners[] = [...[[444.1, 460.7], [539.9, 552.2], [635.2, 647.7], [746.7, 759]].flatMap(([a, b]): Corners[] => [[425.2, a!, 448.2, b!], [504.8, a!, 527.6, b!]]), [461.3, 299.2, 491.5, 356.2], [469.3, 356.2, 483.5, 443.9], [420.6, 164.7, 532.2, 187.9], [355.2, 292, 402, 300], [551, 292, 597.4, 300]];
 /** The street, the way in, the paved field beside the gate, the ring road, and the truck entrance with its parking. */
 const PAVED: Corners[] = [[256, 135, 277, 1000], [92, 90, 140, 1800], [140, 862, 256, 896], [152, 697, 256, 835], [272, 1000, 293, 1371], [674, 135, 695, 1371], [272, 1371, 695, 1394], [285, 113, 690, 135], [140, 1515, 281, 1558], [207, 1590, 312, 1764]];
 const PARKING = PAVED.length - 1, ROUNDABOUT = [115, 880] as const;
