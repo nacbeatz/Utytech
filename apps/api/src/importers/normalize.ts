@@ -187,7 +187,7 @@ export interface LocationCode { building: string; zone: string | null; levelM: n
 export const LOCATION_CONVENTION = {
   // A zone may have two parts, such as A2-1. There is no level 1 or 2, so F10-A2-1-9.0 can only mean part 1 at +9.0.
   pattern: /^([A-Z][A-Z0-9]{2})(?:-(?!\d+\.\d)([A-Z]\d?(?:\(\d(?:-\d)?\)|-[12](?=-|$))?))?(?:-(-?\d+(?:\.\d+)?))?(?:-([A-Z0-9*]{2,3}))?$/,
-  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park" } as Record<string, string>,
+  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park", BRG: "Bridges between F10 and Utility" } as Record<string, string>,
   rooms: {
     LVR: "Low voltage room", FPR: "Fan Panel Room Right", FPL: "Fan Panel Room Left", VPR: "Vacuum Panel Room", FH1: "Forehearth 1", FH2: "Forehearth 2 zone", FH3: "Forehearth 3 zone", FH4: "Forehearth 4 zone",
     CPH: "Compressor hall", FUR: "Furnace", FRR: "Fan Room Right", FRL: "Fan Room Left", VCC: "Vacuum Corner", UPS: "UPS Room", GPR: "Ground Level Panel Room", UTR: "Utilities Technical Room", STR: "Safety Transformer Room",
@@ -223,6 +223,8 @@ export const SITE_GRID: Record<string, { zones: string[]; levels: number[] }> = 
   UTB: { zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5, 0, -3.7] }, F10: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] }, F20: { zones: ["A1", "A2-1", "A2-2", "A3", "A4"], levels: [9, 5.5, 0] },
   // Site owner (29/12/2026): panels stand in a room on its right side at 0.0. No zones are known.
   AWH: { zones: [], levels: [0] },
+  // Site owner (29 and 31/12/2026): counted from the Batch house, the second bridge starts at A2-2. Panels stand in the first one at +9.0. The code BRG is ours; no document has one.
+  BRG: { zones: ["B1", "B2"], levels: [9] },
 };
 /** The place in a register line, without the level, footnote marks and phrases that only say it is unknown. */
 export const placeText = (s: string | null | undefined) => { const v = (s ?? "").replace(/^Level [^|]*\|\s*/i, "").replace(/\s*\(\d+\)$/, "").trim(); return v && !/^(room not known|location not known|not on plans|not shown\b.*)$/i.test(v) ? v : null; };

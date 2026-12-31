@@ -279,6 +279,14 @@ for (const width of [320, 1280]) test(`the 3D model leads from the dashboard to 
   await expect(page).toHaveURL(/building=UTB&zone=Y\d&level=/); await expect(page.getByRole("heading", { name: /^Zone Y\d, level/ })).toBeVisible(); await noOverflow(page); expect(errors).toEqual([]);
 });
 
+for (const width of [320, 1280]) test(`a panel in the first bridge is on the map and in 3D at ${width} px`, async ({ page }) => {
+  await page.route("**/api/locations/map", async (route) => { const r = await route.fetch(), m = await r.json(); m.items.push({ ...m.items[0], _id: "b".repeat(24), equipmentId: "F2-TP1", description: null, building: "BRG", zone: "B1", levelM: 9, room: null, roomId: null, place: "First bridge between F10 and Utility", wall: "right", position: null, verified: true }); await route.fulfill({ response: r, json: m }); });
+  await page.setViewportSize({ width, height: 1000 }); await signIn(page, "viewer"); await page.goto("/locations?building=all"); const model = page.getByTestId("site-model"); await expect(model).toHaveAttribute("data-ready", "true"); await page.waitForTimeout(700); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/bridge-all-${width}.png` });
+  await page.getByRole("table").getByRole("button", { name: "Bridges between F10 and Utility" }).click(); await expect(page).toHaveURL(/building=BRG/); await expect(page.getByRole("columnheader", { name: "B1 First bridge" })).toBeVisible();
+  await page.getByRole("button", { name: "B1, level +9.0 m: 1 item, 1 confirmed on site" }).click(); await expect(page.getByRole("heading", { name: "Zone B1, First bridge, level +9.0 m" })).toBeVisible(); await expect(page.getByRole("listitem").getByRole("link", { name: /^F2-TP1/ })).toContainText("Right wall"); await expect(model.locator("a")).toHaveText(["F2-TP1"]); await noOverflow(page);
+  if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/bridge-one-${width}.png` }); }
+});
+
 /** Ticks entries in a dropdown list of the 3D model, then closes it. */
 /** Chooses in the list of buildings, which then closes. */
 async function building(page: Page, name: string) { await page.getByRole("button", { name: /^Building: / }).click(); await page.getByRole("menuitemradio", { name }).click(); await expect(page.getByRole("menu")).toHaveCount(0); await expect(page.getByRole("button", { name: `Building: ${name}` })).toBeVisible(); }

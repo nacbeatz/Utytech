@@ -55,6 +55,7 @@ describe("interpretation never invents facts", () => {
     expect(placeOf({ building: "F10", zone: "A2-2", levelM: 0 }).zone).toBe("A2-2");
     expect(parseLocationCode("BAH-17.5")).toMatchObject({ building: "BAH", zone: null, levelM: 17.5 });
     expect(parseLocationCode("AWH-0.0")).toMatchObject({ building: "AWH", zone: null, levelM: 0 });
+    expect(parseLocationCode("BRG-B1-9.0")).toMatchObject({ building: "BRG", buildingName: "Bridges between F10 and Utility", zone: "B1", levelM: 9, uncertain: ["Room not specified"] });
     for (const s of ["Warehouse Building", "TRG-?", "", null]) expect(parseLocationCode(s)).toBeNull();
   });
   it("suggests look-alike names", () => { expect(looseKey("BH-DP3")).toBe(looseKey("BH-DP.3")); expect(looseKey("CB-DP1 (CULLET 10)")).toBe(looseKey("CB-DP1")); });

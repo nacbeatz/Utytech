@@ -17,7 +17,9 @@ export const levelsOf = (b: SiteMap["buildings"][number], items: MapItem[]) => i
 export const levelFrom = (k: string) => k === "roof" ? ROOF : Number(k);
 
 /** What stands in a zone, in the site owner's words (29/12/2026): the furnace is in A1 and the IS machines are in A2-1; the Cold End starts at the second bridge to Utility, which is where A2-2 starts. Said of F10 only. */
-const USE: Record<string, string> = { "F10|A1": "Furnace", "F10|A2-1": "IS Machine", "F10|A2-2": "Cold End" };
+const USE: Record<string, string> = { "F10|A1": "Furnace", "F10|A2-1": "IS Machine", "F10|A2-2": "Cold End", "BRG|B1": "First bridge", "BRG|B2": "Second bridge" };
+/** The bridges are listed like a building, but have no outer walls: each stands alone between F10 and Utility. */
+export const BRIDGES = "BRG";
 /** Site owner (29/12/2026): the furnace stands in the center of A1 and goes up to level +9. It is no equipment of its own in the documents. */
 const TOWERS: Record<string, { name: string; top: number }> = { "F10|A1|0": { name: "Furnace", top: 9 } };
 export const towerAt = (building: string | null, zone: string | null, level: number) => TOWERS[`${building}|${key(zone)}|${level}`];
@@ -48,6 +50,8 @@ const PLAN: Record<string, Record<string, Corners>> = {
   UTB: { Y1: [448.2, 460.7, 504.8, 549.5], Y2: [448.2, 549.5, 504.8, 627], Y3: [448.2, 627, 504.8, 691], Y4: [448.2, 691, 504.8, 803.2] },
   BAH: { none: [460.9, 187.9, 491.9, 299.2] }, DSB: { none: [178, 141.5, 190, 233.5] }, GUH: { none: [281.4, 1488.8, 310.1, 1585.4] },
   AWH: { none: [315, 922.3, 648, 1167.5] },
+  // Two of the three passages on the plan. The second starts where A2-2 starts, so the first is the one before it.
+  BRG: { B1: [425.2, 635.2, 448.2, 647.7], B2: [425.2, 746.7, 448.2, 759] },
 };
 /** On the plan, but without equipment in the documents. */
 const LANDMARKS: [string, string, Corners][] = [["WH", "Automated warehouse", PLAN.AWH!.none!], ["FS2", "Filtration systems 2", [587.3, 332.6, 669.3, 443.3]], ["FS1", "Filtration systems 1", [281, 332.4, 362.9, 443.1]], ["CT2", "Cullet tower 2", [529.6, 366.9, 564.1, 443.9]], ["CT1", "Cullet tower 1", [388.7, 366.9, 423.2, 443.9]], ["CS2", "Cullet storage area 2", [597.4, 177.8, 664.1, 291.9]], ["CS1", "Cullet storage area 1", [287.9, 155.6, 355.2, 291.7]], ["UG", "Underground gallery", [543, 292, 551, 366.9]], ["UG", "Underground gallery", [402, 292, 410, 366.9]]];
@@ -94,7 +98,7 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
 /** The floors that get a button, lowest first: those of the chosen buildings, or those the zoned buildings share. */
 export const floorsOf = (blocks: Block[], chosen: Block[] = []) => [...new Set((chosen.length ? chosen : blocks.filter((b) => b.zones.length)).flatMap((b) => b.levels))].sort((a, b) => a - b);
 /** The short names, for phones. F10, BH and CT are the site owner's (29/12/2026); UT is how the panels of Utility start; DSB and GUH are the codes in the documents. */
-const SHORT: Record<string, string> = { UTB: "UT", BAH: "BH", DSB: "DSB", GUH: "GUH", AWH: "WH" };
+const SHORT: Record<string, string> = { UTB: "UT", BAH: "BH", DSB: "DSB", GUH: "GUH", AWH: "WH", BRG: "BR" };
 export const shortName = (b: Pick<Block, "code" | "name">) => SHORT[b.code] ?? (/^F\d+$/.test(b.code) ? b.code : b.name.replace(/\s*\(.*\)$/, "").replace(/ building$/, ""));
 /** Middle of the box and its size along x and z. */
 export interface Rect { x: number; z: number; w: number; d: number }

@@ -10,7 +10,7 @@ import { useTheme } from "@/hooks/index.ts";
 import { wallBearing, WALLS, type Wall } from "@utilitytech/shared/types";
 import { cn, Notice } from "@/components/ui.tsx";
 import { equipmentUrl, levelName } from "@/components/records.tsx";
-import { floorsOf, key, furnish, levelFrom, OUTWARD, places, shortName, siteLayout, zoneTitle, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
+import { BRIDGES, floorsOf, key, furnish, levelFrom, OUTWARD, places, shortName, siteLayout, zoneTitle, type Block, type Cell, type SiteMap, type Spot } from "./site-layout.ts";
 
 const ROOM_HEIGHT = 2.6, /** Far enough to see the whole site on a phone. */ FAR = 1200;
 interface Label { id: string; text: string; at: THREE.Vector3; /** The whole name. A phone shows the short one, "text", instead. */ full?: string; building?: string; item?: string; position?: number | null; /** A numbered place on the ground floor plan. */ place?: number; /** Marks a height, so it may not move. */ fixed?: boolean; /** Metres across. The name lies on this area, and shows only when there is room for it. */ span?: number }
@@ -18,7 +18,7 @@ interface Stage { renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera
 /** All buildings are seen as in the site picture, from the Batch house end. One building is seen from the road, so its zones read from left to right like the table. */
 const HOME = new THREE.Vector3(0.62, 0.72, 1).normalize(), SIDE = new THREE.Vector3(1, 0.6, 0.45).normalize(), ABOVE = new THREE.Vector3(0.35, 1.5, 0.75).normalize();
 /** Neighbouring buildings carry their names at different places, so each name is nearest to its own roof. */
-const anchor = (b: Block, all: Block[]) => { const row = all.filter((x) => x.zones.length), end = !b.zones.length ? 0 : Math.sign(row.filter((x) => x.min[0] < b.min[0]).length - (row.length - 1) / 2); return new THREE.Vector3((b.min[0] + b.max[0]) / 2 + end * (b.max[0] - b.min[0]) / 2, b.max[1] + (end ? 0 : b.zones.length ? 2 : 7), b.min[2] + (b.max[2] - b.min[2]) * (end || !b.zones.length ? 0.5 : 0.25)); };
+const anchor = (b: Block, all: Block[]) => { const row = all.filter((x) => x.zones.length && x.code !== BRIDGES), end = !b.zones.length || b.code === BRIDGES ? 0 : Math.sign(row.filter((x) => x.min[0] < b.min[0]).length - (row.length - 1) / 2); return new THREE.Vector3((b.min[0] + b.max[0]) / 2 + end * (b.max[0] - b.min[0]) / 2, b.max[1] + (end ? 0 : b.zones.length ? 2 : 7), b.min[2] + (b.max[2] - b.min[2]) * (end || !b.zones.length ? 0.5 : 0.25)); };
 const NEAR = [0, 6, -6, 12, -12], STEPS = [0, ...Array.from({ length: 20 }, (_, i) => [(i + 1) * 4, (i + 1) * -4]).flat()];
 const clear = (g: THREE.Group) => { g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); if (m.material) for (const x of [m.material].flat()) x.dispose(); if (o instanceof THREE.InstancedMesh) o.dispose(); }); g.clear(); };
 
@@ -150,7 +150,7 @@ export default function SiteScene({ map, focus, spot, bar, sites = false, onPick
       for (const o of [body, edge]) { o.position.set(t.x, t.c.y + t.h / 2, t.z); s.content.add(o); }
     }
     // Corner posts tie the floors of one building together.
-    for (const b of layers.length ? [] : shown) {
+    for (const b of layers.length ? [] : shown.filter((x) => x.code !== BRIDGES)) {
       const x = [b.min[0] + 0.2, b.max[0] - 0.2], z = [b.min[2] + 0.2, b.max[2] - 0.2], y = b.levels.map(b.y), top = Math.max(...y) + (y.length > 1 ? 0 : 2.5);
       const posts = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(x.flatMap((px) => z.flatMap((pz) => [new THREE.Vector3(px, Math.min(0, ...y), pz), new THREE.Vector3(px, top, pz)]))), new THREE.LineBasicMaterial({ color: muted, transparent: true, opacity: 0.8 }));
       s.content.add(posts);

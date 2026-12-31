@@ -122,6 +122,7 @@ describe("specification §12 and §17", () => {
     expect(m.buildings.slice(0, 3).map((b: any) => [b.code, b.zones, b.levels])).toEqual([["UTB", ["Y1", "Y2", "Y3", "Y4"], [9, 5.5, 0, -3.7]], ["F10", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]], ["F20", ["A1", "A2-1", "A2-2", "A3", "A4"], [9, 5.5, 0]]]);
     expect(at("UT-MDP")).toMatchObject({ building: "UTB", zone: "Y1", levelM: 5.5, room: "LVR", place: "Low voltage room" }); expect(at("IN-UP")).toBeUndefined();
     expect(m.missing).toBe((await ctx.as("viewer").get("/equipment?location=missing")).body.total);
+    expect(m.buildings.find((b: any) => b.code === "BRG")).toEqual({ code: "BRG", name: "Bridges between F10 and Utility", zones: ["B1", "B2"], levels: [9] });
   });
   it("splits tightly spaced register rows and joins wrapped ones", async () => {
     expect((await ctx.as("viewer").get("/equipment/TR-DP1.1")).body).toMatchObject({ description: "Main LV distribution panel 400/230 V - couples to TR- DPS / neighbours", voltage: "400/230 V" });
