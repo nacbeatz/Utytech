@@ -55,12 +55,12 @@ const PLAN: Record<string, Record<string, Corners>> = {
   BRG: { B1: [425.2, 444.1, 448.2, 460.7], B2: [425.2, 539.9, 448.2, 552.2], B3: [425.2, 635.2, 448.2, 647.7], B4: [425.2, 746.7, 448.2, 759] },
 };
 /**
- * Site owner (02/01/2027), all at +9.0: the second bridge leads into the corridor of Y2, with the mould workshop on its left. The zones meet at that bridge on the plan, so on this level Y2 starts earlier. How long the workshop is, is an estimate.
+ * Site owner (02/01/2027), all at +9.0: the second bridge leads into the corridor of Y2, with the mould workshop on its left. The zones meet at that bridge on the plan, so on this level Y2 starts earlier. So does Y3, for the Maintenance workshop on the left of its corridor at the third bridge. How long the workshops are, is an estimate.
  * In F10 the IS machines are between the second and the third bridge, so A2 starts where the furnace ends. On the ground floor A1 goes on to the third bridge, as on the plan: MCC6 and MCC7 stand there.
  */
 const FURNACE_END = 572, COLD_END = PLAN.BRG!.B3![1];
 const AT_LEVEL: Record<string, Corners> = { ...Object.fromEntries([5.5, 9].flatMap((l) => ([["A1", 443.9, FURNACE_END], ["A2", FURNACE_END, 838.9], ["A2-1", FURNACE_END, COLD_END], ["A2-2", COLD_END, 838.9]] as const).map(([z, from, to]): [string, Corners] => [`F10|${z}|${l}`, [282.3, from, 425.2, to]]))),
-  "UTB|Y1|9": [448.2, 443.9, 504.8, 500], "UTB|Y2|9": [448.2, 500, 504.8, 627] };
+  "UTB|Y1|9": [448.2, 443.9, 504.8, 500], "UTB|Y2|9": [448.2, 500, 504.8, 590], "UTB|Y3|9": [448.2, 590, 504.8, 691] };
 const B2 = PLAN.BRG!.B2!, B3 = PLAN.BRG!.B3!, /** The third bridge leads into the corridor of the Maintenance workshop, in Y3. */ CORRIDORS: Record<string, number> = { "UTB|Y2|9": (B2[1] + B2[3]) / 2, "UTB|Y3|9": (B3[1] + B3[3]) / 2 };
 /** Site owner (02/01/2027): all panels on the back wall of A1 on the ground floor are between the second and the third bridge. */
 const BACK: Record<string, [number, number]> = { "F10|A1|0": [B2[3], B3[1]] };
@@ -101,7 +101,7 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
     }
     const known = places.filter((p) => p.known), main = (known.length ? known : places).filter((p, _, all) => p.r.x === all[0]!.r.x);
     blocks.push({ code, name: b.name, min: [main[0]!.r.x - main[0]!.r.w / 2, Math.min(...b.levels), Math.min(...main.map((p) => p.r.z - p.r.d / 2))], max: [main[0]!.r.x + main[0]!.r.w / 2, Math.max(...levels.map(y)) + 2.5, Math.max(...main.map((p) => p.r.z + p.r.d / 2))], levels, y,
-      zones: b.zones.length ? places.map(({ zone, r, known }) => ({ name: zone ?? "Zone ?", z: r.z, label: !known || main.some((p) => p.r === r) ? [r.x + r.w / 2 + 2.5, r.z] : [r.x, r.z - r.d / 2 - 2.5] })) : [] });
+      /* The name of a zone stands beside the highest floor on which something is recorded. */ zones: b.zones.length ? places.map(({ zone, r, known }) => ({ zone, r, known, at: AT_LEVEL[`${code}|${key(zone)}|${levels.find((l) => own.some((i) => i.zone === zone && levelOf(i) === l))}`] })).map(({ zone, r, known, at }) => ({ name: zone ?? "Zone ?", z: at ? rect(at).z : r.z, label: !known || main.some((p) => p.r === r) ? [r.x + r.w / 2 + 2.5, at ? rect(at).z : r.z] : [r.x, r.z - r.d / 2 - 2.5] })) : [] });
   }
   const bah = blocks.find((b) => b.code === "BAH"), utb = blocks.find((b) => b.code === "UTB");
   return {
