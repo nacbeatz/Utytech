@@ -69,6 +69,21 @@ describe("3D model layout", () => {
     expect(y1.z + y1.d / 2).toBeCloseTo(a1.z + a1.d / 2); expect(Math.abs(one.z + one.d / 2 - a1.z - a1.d / 2)).toBeLessThan(0.2); clear([...s.links, ...s.cells.filter((x) => x.building !== "BRG")].map((r) => ({ ...r, h: 1 })));
     expect(one.items.map((i) => i.equipmentId)).toEqual(["tp"]); const [box] = furnish(one).boxes; expect(box!.z).toBeLessThan(0); expect(box!.w).toBeGreaterThan(box!.d); expect(zoneTitle("BRG", "B1")).toBe("B1, First bridge");
   });
+  it("leads the second bridge into the corridor of Y2, between the mould workshop and the other panels", () => {
+    const room: MapRoom = { _id: "mw", name: "Mould workshop", building: "UTB", buildingName: "U", zone: "Y2", levelM: 9, wall: "left", revision: 0 }, on = (id: string, wall: MapItem["wall"], position: number, roomId: string | null = null): MapItem => ({ ...item(id, "UTB", "Y2", 9), wall, position, roomId });
+    const s = siteLayout({ ...map, rooms: [room], items: [on("MOW-UP1", "right", 1, "mw"), on("MOW-DP1", "right", 2, "mw"), on("UT-MCC.4", "corridor_right", 2), on("UT-DP2.1", "corridor_right", 3), on("JP-UP1", "right", 1)], buildings: [{ code: "UTB", name: "U", zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9, 5.5] }, { code: "BRG", name: "Bridges", zones: ["B1", "B2"], levels: [9] }] });
+    const c = (id: string) => s.cells.find((x) => x.id === id)!, y2 = c("UTB|Y2|9"), bridge = c("BRG|B2|9"), f = furnish(y2), k = f.corridor!, r = f.rooms[0]!, [up, dp, mcc, dp21, jp] = f.boxes as [Box, Box, Box, Box, Box];
+    // The way through the corridor is in line with the bridge, and the workshop reaches up to it.
+    expect(Math.abs(y2.z + k.z - bridge.z)).toBeLessThan(1); expect(r.z - r.d / 2 - k.z - k.d / 2).toBeGreaterThanOrEqual(0); expect(r.z - r.d / 2 - k.z - k.d / 2).toBeLessThan(0.3); expect(r.d).toBeGreaterThan(5);
+    clear(f.boxes); inside([up, dp], r); inside([mcc, dp21], k); inside(f.boxes, { x: 0, z: 0, w: y2.w, d: y2.d }); for (const b of [up, dp]) expect(b.z - b.d / 2).toBeLessThan(r.z - r.d / 2 + 0.5); expect(up.x).toBeLessThan(dp.x); for (const b of [mcc, dp21]) expect(b.z).toBeLessThan(k.z); expect(jp.z).toBeLessThan(k.z - k.d);
+    // Only on this level: below it Y2 starts at the bridge. The zones of a level still meet.
+    expect(y2.d).toBeGreaterThan(c("UTB|Y2|5.5").d); for (const l of [9, 5.5]) expect(c(`UTB|Y1|${l}`).z - c(`UTB|Y1|${l}`).d / 2).toBeCloseTo(c(`UTB|Y2|${l}`).z + c(`UTB|Y2|${l}`).d / 2);
+  });
+  it("leads the third bridge into the corridor of the Maintenance workshop in Y3", () => {
+    const room: MapRoom = { _id: "me", name: "Maintenance workshop corridor", building: "UTB", buildingName: "U", zone: "Y3", levelM: 9, wall: "corridor_center", revision: 0 }, s = siteLayout({ ...map, rooms: [room], items: [1, 2].map((position) => ({ ...item(`ME${position}`, "UTB", "Y3", 9), wall: "right" as const, position, roomId: "me" })), buildings: [{ code: "UTB", name: "U", zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9] }, { code: "BRG", name: "Bridges", zones: ["B1", "B2", "B3"], levels: [9] }] });
+    const y3 = s.cells.find((c) => c.id === "UTB|Y3|9")!, bridge = s.cells.find((c) => c.id === "BRG|B3|9")!, f = furnish(y3), r = f.rooms[0]!; expect(y3.z + r.z).toBeCloseTo(bridge.z); expect(y3.z + f.corridor!.z).toBeCloseTo(bridge.z);
+    clear(f.boxes); inside(f.boxes, r); inside([{ ...r, h: 1 }], { x: 0, z: 0, w: y3.w, d: y3.d }); for (const b of f.boxes) expect(b.z).toBeLessThan(r.z); expect(f.boxes[0]!.x).toBeLessThan(f.boxes[1]!.x);
+  });
   it("never lets two buildings overlap", () => {
     for (const a of blocks) for (const b of blocks) if (a !== b) expect(a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[2] <= b.min[2] || b.max[2] <= a.min[2]).toBe(true);
   });
@@ -114,12 +129,15 @@ describe("3D model layout", () => {
     const bridge = siteLayout({ ...map, buildings: [{ code: "F10", name: "F10", zones, levels: [0] }] }).links.filter((l) => l.x > two.x - two.w && l.x < two.x && l.z < one.z); expect(bridge).toHaveLength(1); expect(bridge[0]!.z).toBeLessThan(two.z + two.d / 2); expect(bridge[0]!.z).toBeGreaterThan(two.z);
     expect(zoneTitle("F10", "A2-2")).toBe("A2-2, Cold End"); expect(zoneTitle("F20", "A2-2")).toBe("A2-2");
   });
-  it("stands the furnace in the middle of A1 of F10, with the panels around it", () => {
+  it("stands the furnace in A1 of F10 as a rectangle that ends just past the second bridge, with the panels around it", () => {
     const b = (code: string) => ({ code, name: code, zones: ["A1", "A2-1"], levels: [9, 0] }), s = siteLayout({ ...map, rooms: [], items: [], buildings: [b("F10"), b("F20")] }), a1 = s.cells.find((c) => c.id === "F10|A1|0")!;
-    expect(s.cells.filter((c) => c.tower).map((c) => [c.id, c.tower])).toEqual([["F10|A1|0", { name: "Furnace", top: 9 }]]);
+    expect(s.cells.filter((c) => c.tower).map((c) => [c.id, c.tower!.name, c.tower!.top])).toEqual([["F10|A1|0", "Furnace", 9]]);
     expect(["A1", "A2-1", "A2-2", "A3"].map((z) => zoneTitle("F10", z))).toEqual(["A1, Furnace", "A2-1, IS Machine", "A2-2, Cold End", "A3"]); expect(zoneTitle("F20", "A1")).toBe("A1");
     const items = [...Array.from({ length: 13 }, () => null), "back", "back"].map((wall, i) => ({ roomId: null, wall: wall as any, position: wall ? i - 12 : null })), f = furnish({ ...a1, items }), t = f.tower!;
-    expect(t.w).toBeCloseTo(t.d); expect(t.z).toBeCloseTo(0); expect(Math.abs(t.x)).toBeLessThan(1); expect(f.boxes.filter(Boolean)).toHaveLength(15); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: a1.w, d: a1.d }); for (const x of f.boxes) expect(apart(x, t)).toBe(true);
+    const [, second, third] = s.links.filter((l) => l.x < a1.x && Math.abs(l.x + l.w / 2 - a1.x + a1.w / 2) < 0.01).sort((p, q) => q.z - p.z).map((l) => ({ ...l, z: l.z - a1.z }));
+    // Longer than wide. The second bridge is in the last third of it, and MCC6 and MCC7 on the back wall are between that bridge and the third.
+    expect(t.d).toBeGreaterThan(t.w * 1.4); expect(second!.z - second!.d / 2).toBeGreaterThan(t.z - t.d / 2); expect(second!.z).toBeLessThan(t.z - t.d / 6); expect(third!.z).toBeLessThan(t.z - t.d / 2); for (const x of f.boxes.slice(-2)) { expect(x.z + x.d / 2).toBeLessThanOrEqual(second!.z - second!.d / 2 + 1e-6); expect(x.z - x.d / 2).toBeGreaterThanOrEqual(third!.z + third!.d / 2 - 1e-6); } expect(f.boxes[13]!.z).toBeGreaterThan(f.boxes[14]!.z);
+    expect(Math.abs(t.x)).toBeLessThan(1); expect(f.boxes.filter(Boolean)).toHaveLength(15); clear(f.boxes); inside(f.boxes, { x: 0, z: 0, w: a1.w, d: a1.d }); for (const x of f.boxes) expect(apart(x, t)).toBe(true);
     const room: MapRoom = { _id: "m", name: "m", building: "F10", buildingName: "F", zone: "A1", levelM: 0, wall: "middle", revision: 0 }, both = furnish({ ...a1, items, rooms: [room] }); expect(apart(both.rooms[0]!, both.tower!)).toBe(true);
     expect(furnish({ items, rooms: [] }).tower).toBeNull();
     // Small rooms behind it: a quarter of its size, the first in line with its right side. The other panels keep clear of them.
