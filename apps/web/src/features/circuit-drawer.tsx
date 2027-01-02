@@ -28,8 +28,11 @@ export function TestHistory({ tests }: { tests: Test[] }) {
 const CABLE = [["cableType", "Cable type"], ["conductorCount", "Conductors", 1], ["crossSectionMm2", "Cross-section (mm²)", 1], ["peMm2", "Separate PE (mm²)", 1], ["lengthM", "Length (m)", 1], ["route", "Route"], ["termination", "Termination"], ["installationMethod", "Installation method"]] as const;
 const PROTECTION = [["ratedCurrentA", "Rated current (A)", 1], ["poles", "Poles", 1], ["breakingCapacityKa", "Breaking capacity (kA)", 1], ["manufacturer", "Manufacturer"], ["model", "Model"]] as const;
 
+/** A registered destination has its own location. Any other load can have one in words. */
+const hasOwnPlace = (c: CircuitFull) => c.kind === "load" && !c.destination && !c.assumedSupply;
+
 function Review({ c }: { c: CircuitFull }) {
-  const can = useCan(), [reason, setReason] = useState(""), start: Record<string, string> = { feeder: c.feederReference ?? "", device: c.protection?.deviceType ?? "", dest: c.destination?.equipmentId ?? "", load: c.destinationText ?? "", fed: c.fedType ?? "", voltage: c.voltage ?? "" };
+  const can = useCan(), [reason, setReason] = useState(""), start: Record<string, string> = { feeder: c.feederReference ?? "", device: c.protection?.deviceType ?? "", dest: c.destination?.equipmentId ?? "", load: c.destinationText ?? "", fed: c.fedType ?? "", place: c.destinationPlace ?? "", voltage: c.voltage ?? "" };
   for (const [k] of CABLE) start[`cable.${k}`] = String(c.cable?.[k] ?? "");
   for (const [k] of PROTECTION) start[`protection.${k}`] = String(c.protection?.[k] ?? "");
   const [f, setF] = useState(start), bind = (k: string) => ({ value: f[k]!, onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
@@ -40,6 +43,7 @@ function Review({ c }: { c: CircuitFull }) {
     if (edited("dest")) body.destinationEquipmentId = f.dest!.trim() ? (await api<EquipmentSummary>(`/equipment/${encodeURIComponent(f.dest!.trim())}`))._id : null;
     if (edited("load")) body.destinationText = f.load!.trim() || null;
     if (edited("fed")) body.fedType = f.fed || null;
+    if (edited("place")) body.destinationPlace = f.place!.trim() || null;
     if (edited("voltage")) body.voltage = f.voltage!.trim() || null;
     if (edited("device")) body.protection = { deviceType: f.device || null };
     for (const [part, fields] of [["cable", CABLE], ["protection", PROTECTION]] as const) for (const [k, , numeric] of fields) if (edited(`${part}.${k}`)) { const v = f[`${part}.${k}`]!.trim(); body[part] = { ...body[part], [k]: v === "" ? null : numeric ? Number(v) : v }; }
@@ -57,6 +61,7 @@ function Review({ c }: { c: CircuitFull }) {
           {!c.documentedSupply && <Field label="Destination equipment" hint="Its exact identifier, or empty if it is not registered"><Input {...bind("dest")} className="font-mono" /></Field>}
           {loadIsOpen(c) && <Field label="What is it?" hint="A panel that is not registered yet is added to Equipment"><FedSelect value={f.fed!} onChange={(fed) => setF({ ...f, fed })} /></Field>}
           {loadIsOpen(c) && <div className="sm:col-span-2"><Field label="Load or panel" hint={LOAD_HINT}><LoadInput value={f.load!} onChange={(load) => setF({ ...f, load })} /></Field></div>}
+          {hasOwnPlace(c) && <div className="sm:col-span-2"><Field label="Destination location" hint="Where the load stands, for example Batch house, under silo 3011"><Input {...bind("place")} maxLength={200} /></Field></div>}
           <Field label="Voltage" hint={VOLTAGE_HINT}><Input {...bind("voltage")} maxLength={20} /></Field>
           <h4 className="font-semibold sm:col-span-2">Cable</h4>{inputs("cable", CABLE)}
           <h4 className="font-semibold sm:col-span-2">Protection</h4>
@@ -95,7 +100,7 @@ export function CircuitDrawer({ id, onClose }: { id: string | null; onClose: () 
         </div>
         <dl><Fact label="Feeder number" value={c.feederReference && <span className="id">{c.feederReference}</span>} prov={c.provenance.feederReference} missing={can("records:edit") ? "Not recorded. Use Edit to add it." : "Not recorded"} /><Fact label="Voltage" value={c.voltage} prov={c.provenance.voltage} />{c.destinationText && loadIsOpen(c) && <Fact label="Load or panel" value={<>{c.destinationText}{wordsBefore(c) && <span className="block text-xs text-muted">Corrected. The workbook says “{wordsBefore(c)}”.</span>}</>} prov={c.provenance.destinationText} />}</dl>
         <section><h3 className="mb-2 font-semibold">Destination location</h3>
-          {c.destination?.location ? <p className="text-sm">{c.destination.locationVerified ? "Verified: " : "Not verified. Documented as "}<span className="id">{c.destination.location.code ?? ""}</span> {c.destination.location.description}</p> : <p className="text-sm text-warn-text">Unknown. No location is documented for this destination.</p>}</section>
+          {c.destination?.location ? <p className="text-sm">{c.destination.locationVerified ? "Verified: " : "Not verified. Documented as "}<span className="id">{c.destination.location.code ?? ""}</span> {c.destination.location.description}{c.destination.category === "Machine" && c.destination.description && <span className="mt-1 block">{c.destination.description}</span>}</p> : hasOwnPlace(c) && c.destinationPlace ? <><p className="text-sm">{c.destinationPlace}</p>{c.provenance.destinationPlace?.note && <p className="mt-1 text-xs text-muted">{c.provenance.destinationPlace.note}</p>}</> : <p className="text-sm text-warn-text">Unknown. No location is documented for this destination.{hasOwnPlace(c) && can("records:edit") && " Use Edit to add it."}</p>}</section>
         <section><h3 className="mb-2 font-semibold">Cable</h3>
           {k ? <Facts>
             <Fact label="Type" value={k.cableType} prov={k.provenance.cableType} />

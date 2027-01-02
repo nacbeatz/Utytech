@@ -34,7 +34,7 @@ export interface Provenance {
 
 export const EQUIPMENT_CATEGORIES = [
   "MDP", "MCC", "DP", "UPS panel", "UPS", "Transformer", "Switchgear", "Generator", "Compensation",
-  "Motor", "Pump", "Compressor", "Chiller", "Fan", "VFD", "Lift panel", "Safety panel", "Other",
+  "Motor", "Pump", "Compressor", "Chiller", "Fan", "VFD", "Lift panel", "Safety panel", "Machine", "Other",
 ] as const;
 export type EquipmentCategory = (typeof EQUIPMENT_CATEGORIES)[number];
 

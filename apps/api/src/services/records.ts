@@ -113,14 +113,14 @@ export async function circuits(filter: any, o: { limit?: number; skip?: number; 
   const linked = new Map((list.some((c) => c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? ""))) ? await supplyLinks() : []).map((l) => [String(l.circuitId), l]));
   const ids = list.map((c) => c._id), inIds = t({ $in: ids }) as any;
   const [eq, cables, protections, tests, sources] = await Promise.all([
-    Equipment.find({ _id: t({ $in: list.flatMap((c) => [c.sourceEquipmentId, c.destinationEquipmentId, linked.get(String(c._id))?.sourceEquipmentId].filter(Boolean)) }) as any }).select("equipmentId aliases category locationId locationVerified roomId").populate("locationId", PLACE).lean().then(placed),
+    Equipment.find({ _id: t({ $in: list.flatMap((c) => [c.sourceEquipmentId, c.destinationEquipmentId, linked.get(String(c._id))?.sourceEquipmentId].filter(Boolean)) }) as any }).select("equipmentId aliases category description locationId locationVerified roomId").populate("locationId", PLACE).lean().then(placed),
     Cable.find({ circuitId: inIds }).lean(), ProtectionDevice.find({ circuitId: inIds }).lean(),
     InsulationTest.find({ circuitId: inIds }).sort({ testDate: -1, createdAt: -1 }).lean(),
     SourceRecord.find({ _id: t({ $in: list.flatMap((c) => c.sourceRecordIds.at(-1) ?? []) }) as any }).select("workbook worksheet row version").lean(),
   ]);
   const by = (l: any[]) => new Map(l.map((d) => [String(d._id), d]));
   const e = by(eq), k = by(cables), p = by(protections), s = by(sources);
-  const end = (id: any) => { const d = id && e.get(String(id)); return d ? { _id: d._id, equipmentId: d.equipmentId, category: d.category, location: d.location, locationVerified: d.locationVerified } : null; };
+  const end = (id: any) => { const d = id && e.get(String(id)); return d ? { _id: d._id, equipmentId: d.equipmentId, category: d.category, description: d.description ?? null, location: d.location, locationVerified: d.locationVerified } : null; };
   return list.map((c) => ({
     ...c, feeds: feedsOf(c as any), standby: c.destinationEquipmentId ? [e.get(String(c.sourceEquipmentId))?.equipmentId ?? "", ...(e.get(String(c.sourceEquipmentId))?.aliases ?? [])].some((n) => STANDBY_PANEL.test(n)) : c.kind === "incomer" && STANDBY_INLET.test(String(c.destinationText ?? "")), documentedSupply: linked.has(String(c._id)), supplyBasis: linked.get(String(c._id))?.basis ?? null, assumedSupply: !linked.has(String(c._id)) && c.kind === "load" && !c.destinationEquipmentId && SUPPLY_SOURCE.test(String(c.destinationText ?? "")), incomerRow: c.kind === "incomer" && !c.destinationEquipmentId && INCOMER_ROW.test(String(c.destinationText ?? "")), source: end(linked.get(String(c._id))?.sourceEquipmentId ?? c.sourceEquipmentId), destination: end(linked.get(String(c._id))?.destinationEquipmentId ?? c.destinationEquipmentId), cable: k.get(String(c.cableId)) ?? null, protection: p.get(String(c.protectionDeviceId)) ?? null,
     latestTest: tests.find((x) => x.circuitId.equals(c._id)) ?? null, testCount: tests.filter((x) => x.circuitId.equals(c._id)).length, sourceRecord: s.get(String(c.sourceRecordIds.at(-1))) ?? null,
@@ -131,7 +131,7 @@ export async function listCircuits(q: { q?: string; flag?: string; test?: string
   const filter: any = { ...scope };
   if (q.flag) filter.flags = q.flag;
   if (q.test) filter._id = t({ $in: await InsulationTest.distinct("circuitId", q.test === "nok" ? { recordedResult: "NOK" } : testNeedsReview()) });
-  if (q.q) filter.$or = [{ feederReference: like(q.q) }, { destinationText: like(q.q) }, { fedType: like(q.q) }];
+  if (q.q) filter.$or = [{ feederReference: like(q.q) }, { destinationText: like(q.q) }, { fedType: like(q.q) }, { destinationPlace: like(q.q) }];
   const [items, total] = await Promise.all([circuits(filter, { limit: q.limit, skip: (q.page - 1) * q.limit, sort: Object.keys(scope).length ? undefined : { _id: 1 } }), Circuit.countDocuments(filter)]);
   return { items, total, page: q.page, limit: q.limit };
 }
@@ -192,7 +192,7 @@ export async function search(q: string, limit: number) {
   const [exactEq, partialEq, exactC, partialC, cableIds] = await Promise.all([
     Equipment.find({ ...live, $or: [{ key }, { aliasKeys: key }] }).select(summaryFields).populate("locationId", PLACE).lean(),
     Equipment.find({ ...live, $or: [{ equipmentId: rx }, { aliases: rx }, { name: rx }, { description: rx }, { locationId: t({ $in: locIds }) }, { roomId: t({ $in: made.map((r) => r._id) }) }] }).select(summaryFields).populate("locationId", PLACE).limit(limit * 3).lean(),
-    circuits({ feederTokens: key }, { limit }), circuits({ $or: [{ feederReference: rx }, { destinationText: rx }, { fedType: rx }] }, { limit: limit * 2 }),
+    circuits({ feederTokens: key }, { limit }), circuits({ $or: [{ feederReference: rx }, { destinationText: rx }, { fedType: rx }, { destinationPlace: rx }] }, { limit: limit * 2 }),
     Cable.find({ searchKey: like(q) }).select("circuitId").limit(limit).lean(),
   ]);
   const byCable = cableIds.length ? await circuits({ _id: t({ $in: cableIds.map((c) => c.circuitId) }) }, { limit }) : [];
@@ -532,6 +532,13 @@ export async function patchCircuit(id: string, input: z.output<typeof patchCircu
       set["provenance.feederReference"] = manual(who, b.reason, provOf(before, "feederReference"));
       set.flags = [...(set.flags ?? before.flags).filter((x: string) => x !== "no_feeder_reference"), ...(f ? [] : ["no_feeder_reference"])];
       changes.feederReference = { before: before.feederReference, after: f };
+    }
+    // A spare has no load, so it has no place either.
+    const at = (set.kind ?? before.kind) === "load" ? b.destinationPlace : before.destinationPlace ? null : undefined;
+    if (b.destinationPlace && !at) throw new HttpError(400, "invalid_input", "Only a circuit with a load can have a destination location");
+    if (at !== undefined && at !== (before.destinationPlace ?? null)) {
+      set.destinationPlace = at; set["provenance.destinationPlace"] = at ? manual(who, b.reason, provOf(before, "destinationPlace")) : null;
+      changes.destinationPlace = { before: before.destinationPlace ?? null, after: at };
     }
     if (b.voltage !== undefined && b.voltage !== (before.voltage ?? null)) {
       set.voltage = b.voltage; set["provenance.voltage"] = manual(who, b.reason, provOf(before, "voltage"));

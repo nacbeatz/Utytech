@@ -216,13 +216,16 @@ async function commitCircuits(job: any, rows: any[], session: ClientSession) {
     const undo = [...await snapshot(Circuit, [before]), ...await snapshot(Cable, [cableBefore]), ...await snapshot(ProtectionDevice, [protBefore])];
     const relink = before.destinationText !== circuit.destinationText;
     if (relink && link) { undo.push(...await snapshot(Connection, [link])); await Connection.deleteOne({ _id: link._id }, { session }); }
+    // The place of the load is not in the workbook. It stays as long as the row names the same load.
+    const place = before.destinationPlace && !relink ? { destinationPlace: before.destinationPlace } : { destinationPlace: null };
+    if (place.destinationPlace) circuit.provenance = { ...circuit.provenance, destinationPlace: (before.provenance as any)?.destinationPlace };
     const refs: any = {};
     for (const [model, field, next, prev] of [[Cable, "cableId", cables, cableBefore], [ProtectionDevice, "protectionDeviceId", protection, protBefore]] as [Model<any>, string, any, any][]) {
       if (next && prev) await model.replaceOne({ _id: prev._id }, { ...next, circuitId: before._id, createdByImportId: prev.createdByImportId, createdAt: prev.createdAt, revision: prev.revision + 1 }, { session });
       else if (next) { const nid = newId(); push(bag, model, { ...next, _id: nid, circuitId: before._id, createdByImportId: job._id }); refs[field] = nid; }
       else if (prev) refs[field] = null;
     }
-    await Circuit.updateOne({ _id: before._id }, { $set: { ...circuit, ...refs, verificationStatus: "needs_review", sourceRecordIds: [...before.sourceRecordIds, src._id], ...(relink ? { destinationEquipmentId: null, fedType: null } : {}) }, $inc: { revision: 1 } }, { session });
+    await Circuit.updateOne({ _id: before._id }, { $set: { ...circuit, ...place, ...refs, verificationStatus: "needs_review", sourceRecordIds: [...before.sourceRecordIds, src._id], ...(relink ? { destinationEquipmentId: null, fedType: null } : {}) }, $inc: { revision: 1 } }, { session });
     // A new measurement is added beside the old one; test history is never overwritten.
     if (test) {
       const known = await InsulationTest.findOne({ circuitId: before._id, testDate: test.testDate, rawResult: test.rawResult, rawValue: test.rawValue }).session(session).lean();

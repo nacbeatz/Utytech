@@ -27,10 +27,10 @@ export interface SiteLocation { _id: string; code: string | null; building: stri
 export interface SourceRef { _id: string; workbook: string; worksheet: string; row: number; version: number }
 export interface Evidence extends SourceRef { cells: { cell: string; field: string | null; header: string | null; raw: unknown; mergedRange?: string; comment?: string }[] }
 export type ProvenanceMap = Record<string, Provenance>;
-export interface End { _id: string; equipmentId: string; category: string; location: SiteLocation | null; locationVerified: boolean }
+export interface End { _id: string; equipmentId: string; category: string; description?: string | null; location: SiteLocation | null; locationVerified: boolean }
 export interface Test { _id: string; testDate: string | null; resistanceMOhm: number | null; resistanceOperator: string | null; recordedResult: string | null; testVoltage: number | null; rawResult: unknown; rawValue: unknown; rawDate: unknown; instrument: string | null; technician: string | null; remarks: string | null; flags: string[]; sourceRecord?: SourceRef | null }
 export interface Circuit {
-  _id: string; feederReference: string | null; destinationText: string | null; kind: string; fedType: FedType | null; feeds: Feeds; voltage?: string | null; loadKw: number | null; flags: string[]; revision: number; verificationStatus: string; provenance: ProvenanceMap;
+  _id: string; feederReference: string | null; destinationText: string | null; kind: string; fedType: FedType | null; feeds: Feeds; voltage?: string | null; /** Where the load stands, when it is not registered as equipment. */ destinationPlace?: string | null; loadKw: number | null; flags: string[]; revision: number; verificationStatus: string; provenance: ProvenanceMap;
   source: End | null; destination: End | null; latestTest: Test | null; testCount: number; sourceRecord: SourceRef | null; exact?: boolean;
   /** A main transformer, generator, solar panels or UPS output, shown as supply because of the name in the workbook. */
   assumedSupply: boolean;

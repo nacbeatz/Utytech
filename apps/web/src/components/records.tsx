@@ -45,6 +45,8 @@ const PanelNote = ({ show }: { show: boolean }) => show ? <p className="text-sm 
 /** The panel's own supply and bus couplings are rows in the same list, but they are not loads. */
 export const loadIsOpen = (c: Circuit) => !c.assumedSupply && !c.documentedSupply && !c.incomerRow && c.kind !== "incomer" && c.kind !== "coupling";
 /** The words of the workbook, where a person corrected them. */
+/** Where the load stands, in words. A machine with its own record says so there. */
+export const loadPlace = (c: Circuit) => c.destination ? c.destination.category === "Machine" ? c.destination.description ?? null : null : c.destinationPlace ?? null;
 export const wordsBefore = (c: Circuit) => { const p = c.provenance.destinationText, raw = p?.cell && p.status === "verified" ? String(p.raw ?? "").replace(/\s+/g, " ").trim() : ""; return raw && raw !== c.destinationText ? raw : null; };
 /** Panels often have many such rows, seen in one round: the last reason is filled in for the next one. */
 let lastReason = "";
@@ -186,7 +188,7 @@ export function CircuitLine({ c, end, onOpen }: { c: Circuit; end: "from" | "to"
       <div className="flex items-center gap-2">
         <div className="grid min-w-0 flex-1 gap-x-4 sm:grid-cols-[9rem_1fr] sm:items-center">
           <button className="id min-h-9 text-left text-accent hover:underline" onClick={() => onOpen(c._id)}>{line}</button>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">{ends(c)[end]}{end === "from" ? <SupplyBadges c={c} /> : c.standby && <Badge>Standby supply</Badge>}{t?.recordedResult === "NOK" && <Badge tone="warn">Last test NOK</Badge>}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">{ends(c)[end]}{end === "to" && loadPlace(c) && <span className="text-xs text-muted">{loadPlace(c)}</span>}{end === "from" ? <SupplyBadges c={c} /> : c.standby && <Badge>Standby supply</Badge>}{t?.recordedResult === "NOK" && <Badge tone="warn">Last test NOK</Badge>}</span>
         </div>
         <button type="button" aria-expanded={open} aria-controls={id} aria-label={`Details of ${line}`} onClick={() => setOpen(!open)} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md px-2 text-sm text-muted hover:bg-raised hover:text-text"><span aria-hidden className="hidden sm:inline">Details</span><ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} /></button>
       </div>
@@ -209,7 +211,7 @@ export function CircuitRow({ c, onOpen, showRoute }: { c: Circuit; onOpen: (id: 
     <li className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[9rem_1fr_auto] sm:items-start">
       <button className="id min-h-9 text-left text-accent hover:underline" onClick={() => onOpen(c._id)}>{c.feederReference ?? "No reference"}</button>
       <div className="min-w-0 text-sm">
-        {showRoute ? <CircuitRoute c={c} /> : c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <span className={cn("break-words", !c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span>}{!showRoute && c.standby && <> <Badge>Standby supply</Badge></>}
+        {showRoute ? <CircuitRoute c={c} /> : c.destination ? <Link className="id text-accent hover:underline" to={equipmentUrl(c.destination.equipmentId, "electrical")}>{c.destination.equipmentId}</Link> : <span className={cn("break-words", !c.destinationText && "text-muted")}>{c.destinationText ?? "No destination recorded"}</span>}{loadPlace(c) && <span className="block break-words text-xs text-muted">{loadPlace(c)}</span>}{!showRoute && c.standby && <> <Badge>Standby supply</Badge></>}
         <p className="text-muted">{[cable, c.protection?.ratedCurrentA ? `${c.protection.ratedCurrentA} A` : rating && `rating noted as “${rating}”`].filter(Boolean).join(" · ") || "No cable or protection recorded"}</p>
         {c.latestTest && <p className="text-muted"><TestSummary test={c.latestTest} /></p>}
       </div>

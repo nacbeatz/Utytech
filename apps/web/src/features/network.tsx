@@ -46,7 +46,7 @@ const nodeTypes = { panel: Panel };
 function layout(up: Graph | undefined, down: Graph | undefined, narrow: boolean, open: (id: string) => void) {
   const g = up ?? down; if (!g) return { nodes: [], edges: [], width: 0, height: 0, unknown: false };
   const known = new Map<string, { name: string; category: string; at: number; load?: number; end?: boolean; note?: string | null }>([[g.root._id, { name: g.root.equipmentId, category: g.root.category, at: 0 }]]);
-  for (const [graph, sign] of [[up, -1], [down, 1]] as const) for (const e of graph?.equipment ?? []) if (!known.has(e._id)) known.set(e._id, { name: e.equipmentId, category: e.category, at: sign * e.level });
+  for (const [graph, sign] of [[up, -1], [down, 1]] as const) for (const e of graph?.equipment ?? []) if (!known.has(e._id)) known.set(e._id, { name: e.equipmentId, category: e.category, at: sign * e.level, end: e.category === "Machine" });
   // Such a circuit has no equipment record behind it, so its own id and its text from the workbook stand in for one.
   const loads = (down?.loads ?? []).map((c, i): Circuit => { const text = c.destinationText ?? "No destination recorded"; known.set(c._id, { name: text, category: "", at: 1, load: i + 1, end: c.feeds === "load" }); return { ...c, destination: { ...c.source!, _id: c._id, equipmentId: text, location: null } }; });
   const supplies = (up?.loads ?? []).map((c, i): Circuit => { const text = c.destinationText ?? "Unknown"; known.set(c._id, { name: text, category: "", at: -1, load: i + 1, note: c.verificationStatus === "verified" ? null : "Supply not verified" }); return { ...c, source: { ...c.source!, _id: c._id, equipmentId: text, location: null }, destination: c.source }; });

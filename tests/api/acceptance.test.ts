@@ -405,6 +405,29 @@ describe("technical corrections", () => {
     expect(await put({ fedType: "motor" })).toMatchObject({ fedType: "motor", feeds: "load", destinationText: "Mixer QX" }); expect(await put({ fedType: "panel" })).toMatchObject({ destination: { equipmentId: "Mixer QX" }, feeds: "panel" });
     expect(await put({ destinationEquipmentId: null })).toMatchObject({ destination: null }); expect(await put({ destinationText: "Spare" })).toMatchObject({ kind: "spare", fedType: null }); await put({ fedType: "fan" }, 400);
   });
+  it("a load that is not registered has a location in words, entered by an administrator, and only as long as it is the same load", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), row = { A: "PL-DP1", B: "F3", C: "Hopper HX1" }, load = async (r: object) => { const job = await importFile(ctx, await workbook({ ...BASE_ROWS, 42: r }), NAME); if (job.summary.counts.conflict) await admin.post(`/imports/${job._id}/resolve`).send({ all: true, decision: "accept_new", reason: "New issue" }).expect(200); await admin.post(`/imports/${job._id}/commit`).expect(200); };
+    await load(row);
+    const id = (await v.get("/equipment/PL-DP1/circuits")).body.items[0]._id, get = async () => (await v.get(`/circuits/${id}`)).body, put = async (b: object, status = 200, who = admin) => (await who.patch(`/circuits/${id}`).send({ revision: (await get()).revision, reason: "Flow diagram", ...b }).expect(status)).body;
+    expect((await get()).destinationPlace).toBeNull();
+    for (const who of ["viewer", "electrician", "engineer"] as const) await put({ destinationPlace: "Batch house" }, 403, ctx.as(who));
+    for (const bad of ["", "  ", "x".repeat(201), 5, { $ne: null }]) await put({ destinationPlace: bad }, 400);
+    expect(await put({ destinationPlace: " Batch house, under silo QX11 " })).toMatchObject({ destinationPlace: "Batch house, under silo QX11", destinationText: "Hopper HX1", destination: null, provenance: { destinationPlace: { status: "verified", note: "administrator: Flow diagram" } } });
+    expect(await AuditLog.findOne({ action: "circuit.update", entityId: id }).sort({ _id: -1 }).lean()).toMatchObject({ reason: "Flow diagram", changes: { destinationPlace: { before: null, after: "Batch house, under silo QX11" } } });
+    expect((await v.get("/search?q=silo QX11")).body.circuits.map((c: any) => c._id)).toEqual([id]); expect((await v.get("/equipment/PL-DP1/circuits?q=QX11")).body.total).toBe(1);
+    await load({ ...row, F: 12 }); expect(await get()).toMatchObject({ destinationPlace: "Batch house, under silo QX11", cable: { lengthM: 12 }, provenance: { destinationPlace: { note: "administrator: Flow diagram" } } });
+    await load({ ...row, C: "Something else", F: 12 }); expect(await get()).toMatchObject({ destinationText: "Something else", destinationPlace: null });
+    await put({ destinationPlace: "Gallery" }); expect(await put({ destinationText: "Spare" })).toMatchObject({ kind: "spare", destinationPlace: null }); await put({ destinationPlace: "Gallery" }, 400);
+  });
+  it("a deduster is equipment of its own, with its building and the motor circuit linked to it", async () => {
+    const admin = ctx.as("administrator"), v = ctx.as("viewer"), body = { equipmentId: "DCX7561", name: "Dedusting unit", description: "On hopper HX1911 (chromite)", category: "Machine", voltage: null, location: { code: "CT1", description: "Cullet tower 1" } };
+    for (const who of ["viewer", "electrician"] as const) await ctx.as(who).post("/equipment").send(body).expect(403);
+    const made = (await admin.post("/equipment").send(body).expect(201)).body; expect(made).toMatchObject({ category: "Machine", locationVerified: false, location: { building: "CT1", buildingName: "Cullet tower 1", levelM: null } });
+    const c = (await admin.post("/equipment/BH-MDP/circuits").send({ feederReference: "DCX7561-M1-F1", destinationText: "Dedusting unit fan DCX7561", fedType: "fan", reason: "Drawing" }).expect(201)).body;
+    expect((await admin.patch(`/circuits/${c._id}`).send({ revision: c.revision, reason: "Drawing", destinationEquipmentId: made._id }).expect(200)).body).toMatchObject({ fedType: "fan", destinationText: "Dedusting unit fan DCX7561", destination: { equipmentId: "DCX7561", category: "Machine", description: "On hopper HX1911 (chromite)", location: { building: "CT1" } } });
+    expect((await v.get("/search?q=hx1911")).body.equipment.map((e: any) => e.equipmentId)).toEqual(["DCX7561"]); expect((await v.get("/equipment?category=Machine&building=CT1")).body.total).toBe(1);
+    expect((await v.get("/equipment/DCX7561")).body.upstream).toMatchObject([{ source: { equipmentId: "BH-MDP" } }]); expect((await v.get("/locations/map")).body.buildings.find((b: any) => b.code === "CT1")).toMatchObject({ name: "Cullet tower 1", levels: [] });
+  });
   it("each feeder has its own voltage, entered by an administrator and never guessed", async () => {
     const admin = ctx.as("administrator"), v = ctx.as("viewer"), url = "/equipment/BH-MDP/circuits";
     const made = (await admin.post(url).send({ reason: "Drawing", destinationText: "Volt test", feederReference: "V400", voltage: "400" }).expect(201)).body; expect(made).toMatchObject({ voltage: "400 V", provenance: { voltage: { note: "administrator: Drawing", cell: null } } });

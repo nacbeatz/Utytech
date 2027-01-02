@@ -87,6 +87,8 @@ export const patchCircuitSchema = z.strictObject({
   destinationText: text(200).nullable().optional(),
   /** "panel" also registers the panel when it is not registered yet, and links to it. */
   fedType: fedType.nullable().optional(),
+  /** Where a load stands that is not registered as equipment. null removes it. */
+  destinationPlace: text(200).nullable().optional(),
   voltage: voltage.optional(),
   cable: z.strictObject({
     cableType: optText(120).optional(), conductorCount: z.number().int().min(1).max(200).nullable().optional(), crossSectionMm2: z.number().positive().max(5000).nullable().optional(), peMm2: z.number().positive().max(5000).nullable().optional(),

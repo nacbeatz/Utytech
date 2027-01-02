@@ -184,10 +184,11 @@ export function categoryFromType(type: string | null): EquipmentCategory | null 
 
 export interface LocationCode { building: string; zone: string | null; levelM: number | null; room: string | null; buildingName: string | null; roomName: string | null; uncertain: string[] }
 /** Site convention, kept as data so another site can supply its own table. Codes that do not fit are left undecoded. */
+/** CT1 and GAL are the location codes on the Lahti drawings of 22/03/2026. */
 export const LOCATION_CONVENTION = {
   // A zone may have two parts, such as A2-1. There is no level 1 or 2, so F10-A2-1-9.0 can only mean part 1 at +9.0.
   pattern: /^([A-Z][A-Z0-9]{2})(?:-(?!\d+\.\d)([A-Z]\d?(?:\(\d(?:-\d)?\)|-[12](?=-|$))?))?(?:-(-?\d+(?:\.\d+)?))?(?:-([A-Z0-9*]{2,3}))?$/,
-  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park", BRG: "Bridges between F10 and Utility" } as Record<string, string>,
+  buildings: { UTB: "Utility building", F10: "Furnace building 10", F20: "Furnace building 20", BAH: "Batch house", ADB: "Administration building", GUH: "Guard house (pedestrian)", DSB: "Distribution building", AWH: "Automated warehouse", LPG: "LPG building", TRG: "Truck guard", CPK: "Car park", BRG: "Bridges between F10 and Utility", CT1: "Cullet tower 1", GAL: "Gallery" } as Record<string, string>,
   rooms: {
     LVR: "Low voltage room", FPR: "Fan Panel Room Right", FPL: "Fan Panel Room Left", VPR: "Vacuum Panel Room", FH1: "Forehearth 1", FH2: "Forehearth 2 zone", FH3: "Forehearth 3 zone", FH4: "Forehearth 4 zone",
     CPH: "Compressor hall", FUR: "Furnace", FRR: "Fan Room Right", FRL: "Fan Room Left", VCC: "Vacuum Corner", UPS: "UPS Room", GPR: "Ground Level Panel Room", UTR: "Utilities Technical Room", STR: "Safety Transformer Room",
