@@ -200,6 +200,14 @@ describe("3D model layout", () => {
     }
     expect(furnish({ items: [{ roomId: null, wall: "front", position: 1 }], rooms: [room("back")] }).corridor).toBeNull();
   });
+  it("draws the MCC room of the Batch house along the whole right wall, and the room on the front wall next to it", () => {
+    const room = (_id: string, wall: MapRoom["wall"]): MapRoom => ({ _id, name: _id, building: "BAH", buildingName: "B", zone: null, levelM: 12, wall, revision: 0 }), on = (id: string, wall: MapItem["wall"], position: number | null, roomId: string | null) => ({ ...item(id, "BAH", null, 12), wall, position, roomId });
+    const s = siteLayout({ missing: 0, rooms: [room("cpc", "front"), room("mcc", "right")], buildings: [{ code: "BAH", name: "Batch house", zones: [], levels: [12, 0] }], items: [on("3", "left", 1, "mcc"), on("2", "left", 2, "mcc"), on("5", "right", 1, "mcc"), on("4", "right", 2, "mcc"), on("1", "right", 3, "mcc"), on("UDP", "front", null, "cpc"), on("DP.3", "front", null, null)] });
+    const c = s.cells.find((e) => e.id === "BAH|none|12")!, f = furnish(c), [mcc, cpc] = ["mcc", "cpc"].map((id) => f.rooms.find((r) => r.room._id === id)!) as [typeof f.rooms[0], typeof f.rooms[0]]; expect(c.ways?.right).toBe(true); expect(s.cells.find((e) => e.id === "BAH|none|0")!.ways?.right).toBeUndefined();
+    // From the back wall to the front wall, and in the right corner of the front wall the other room begins.
+    expect(mcc.w).toBeGreaterThan(c.w - 1); expect(mcc.z - mcc.d / 2).toBeLessThan(-c.d / 2 + 0.6); const gap = cpc.z - cpc.d / 2 - (mcc.z + mcc.d / 2); expect(gap).toBeGreaterThan(0); expect(gap).toBeLessThan(0.5);
+    clear(f.boxes); inside(f.boxes.slice(0, 5), mcc); inside([f.boxes[5]!], cpc); for (const r of f.rooms) expect(apart(f.boxes[6]!, r)).toBe(true); expect(f.boxes[6]!.z).toBeGreaterThan(cpc.z);
+  });
   it("keeps all boxes inside their zone", () => {
     for (const n of [1, 2, 24, 150]) { const all = boxes(n); expect(all).toHaveLength(n); for (const b of all) { expect(Math.abs(b.x) + b.w / 2).toBeLessThanOrEqual(ZONE.width / 2); expect(Math.abs(b.z) + b.d / 2).toBeLessThanOrEqual(ZONE.depth / 2); } }
   });
