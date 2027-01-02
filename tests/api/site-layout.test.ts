@@ -79,6 +79,15 @@ describe("3D model layout", () => {
     // Only on this level: below it Y2 starts at the bridge. The zones of a level still meet.
     expect(y2.d).toBeGreaterThan(c("UTB|Y2|5.5").d); for (const l of [9, 5.5]) expect(c(`UTB|Y1|${l}`).z - c(`UTB|Y1|${l}`).d / 2).toBeCloseTo(c(`UTB|Y2|${l}`).z + c(`UTB|Y2|${l}`).d / 2);
   });
+  it("puts the IS machines between the second and the third bridge, and the Cold End after it", () => {
+    const s = siteLayout({ ...map, rooms: [], items: [item("x", "F10", "A2", 5.5)], buildings: [{ code: "F10", name: "F10", zones: ["A1", "A2", "A2-1", "A2-2", "A3"], levels: [9, 5.5, 0] }, { code: "BRG", name: "Bridges", zones: ["B1", "B2", "B3", "B4"], levels: [9] }] }), c = (id: string) => s.cells.find((x) => x.id === id)!, top = (r: Box | { z: number; d: number }) => r.z + r.d / 2, end = (r: { z: number; d: number }) => r.z - r.d / 2;
+    const second = c("BRG|B2|9"), third = c("BRG|B3|9"), ground = c("F10|A1|0"), furnace = furnish(ground).tower!;
+    for (const l of [9, 5.5]) {
+      const [a1, is, cold, a3] = ["A1", "A2-1", "A2-2", "A3"].map((z) => c(`F10|${z}|${l}`)) as [typeof ground, typeof ground, typeof ground, typeof ground];
+      expect(top(is)).toBeLessThanOrEqual(end(second)); expect(end(is)).toBeGreaterThanOrEqual(top(third) - 1e-6); expect(top(cold)).toBeCloseTo(top(third)); expect(end(a1)).toBeCloseTo(top(is)); expect(end(is)).toBeCloseTo(top(cold)); expect(end(cold)).toBeCloseTo(top(a3)); expect(ground.z + end(furnace)).toBeGreaterThanOrEqual(top(is) - 1e-6);
+    }
+    const a2 = c("F10|A2|5.5"); expect(top(a2)).toBeCloseTo(top(c("F10|A2-1|5.5"))); expect(end(a2)).toBeCloseTo(end(c("F10|A2-2|5.5"))); expect(end(ground)).toBeLessThan(top(third));
+  });
   it("leads the third bridge into the corridor of the Maintenance workshop in Y3", () => {
     const room: MapRoom = { _id: "me", name: "Maintenance workshop corridor", building: "UTB", buildingName: "U", zone: "Y3", levelM: 9, wall: "corridor_center", revision: 0 }, s = siteLayout({ ...map, rooms: [room], items: [1, 2].map((position) => ({ ...item(`ME${position}`, "UTB", "Y3", 9), wall: "right" as const, position, roomId: "me" })), buildings: [{ code: "UTB", name: "U", zones: ["Y1", "Y2", "Y3", "Y4"], levels: [9] }, { code: "BRG", name: "Bridges", zones: ["B1", "B2", "B3"], levels: [9] }] });
     const y3 = s.cells.find((c) => c.id === "UTB|Y3|9")!, bridge = s.cells.find((c) => c.id === "BRG|B3|9")!, f = furnish(y3), r = f.rooms[0]!; expect(y3.z + r.z).toBeCloseTo(bridge.z); expect(y3.z + f.corridor!.z).toBeCloseTo(bridge.z);
@@ -125,7 +134,7 @@ describe("3D model layout", () => {
     const a1 = cell("A1|0")!, one = cell("A2-1|0")!, two = cell("A2-2|0")!, a3 = cell("A3|0")!, all = cell("A2|0")!; expect(cell("A2|9")).toBeUndefined(); expect(all.whole).toBe(true); expect(one.whole).toBe(false); expect(cell("A2-1|9")!.items).toHaveLength(1);
     // From the Batch house to the warehouse, without gaps; both parts together are A2.
     for (const [a, b] of [[a1, one], [one, two], [two, a3]] as const) expect(a.z - a.d / 2).toBeCloseTo(b.z + b.d / 2); expect(one.d + two.d).toBeCloseTo(all.d); expect(one.d).toBeCloseTo(two.d, 0); expect(one.w).toBeCloseTo(all.w);
-    // The second bridge to Utility stands at the start of A2-2, the Cold End.
+    // On the ground floor the plan's own halves stay: the last bridge is at the start of the second.
     const bridge = siteLayout({ ...map, buildings: [{ code: "F10", name: "F10", zones, levels: [0] }] }).links.filter((l) => l.x > two.x - two.w && l.x < two.x && l.z < one.z); expect(bridge).toHaveLength(1); expect(bridge[0]!.z).toBeLessThan(two.z + two.d / 2); expect(bridge[0]!.z).toBeGreaterThan(two.z);
     expect(zoneTitle("F10", "A2-2")).toBe("A2-2, Cold End"); expect(zoneTitle("F20", "A2-2")).toBe("A2-2");
   });

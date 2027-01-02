@@ -16,14 +16,12 @@ export const levelsOf = (b: SiteMap["buildings"][number], items: MapItem[]) => i
 /** The level in an address: a number, or "roof". */
 export const levelFrom = (k: string) => k === "roof" ? ROOF : Number(k);
 
-/** What stands in a zone, in the site owner's words (29/12/2026): the furnace is in A1 and the IS machines are in A2-1; the Cold End starts at the second bridge to Utility, which is where A2-2 starts. Said of F10 only. */
+/** What stands in a zone, in the site owner's words (29/12/2026): the furnace is in A1 and the IS machines are in A2-1; the Cold End, A2-2, starts at the second bridge counted from the warehouse, so the third from the Batch house. Said of F10 only. */
 const USE: Record<string, string> = { "F10|A1": "Furnace", "F10|A2-1": "IS Machine", "F10|A2-2": "Cold End", "BRG|B1": "First bridge", "BRG|B2": "Second bridge", "BRG|B3": "Third bridge", "BRG|B4": "Fourth bridge" };
 /** The bridges are listed like a building, but have no outer walls: each stands alone between F10 and Utility. */
 export const BRIDGES = "BRG";
 /** span: from its left to its right end, measured from the middle of its zone. Without it the tower is a square. */
 export interface Tower { name: string; top: number; span?: [number, number] }
-/** Site owner: the furnace goes up to level +9 (29/12/2026). It is a rectangle along A1, and the second bridge is towards its end (02/01/2027). Where it starts and ends on the plan is an estimate. It is no equipment of its own in the documents. */
-const TOWERS: Record<string, { name: string; top: number; ends: [number, number] }> = { "F10|A1|0": { name: "Furnace", top: 9, ends: [458, 572] } };
 export const zoneUse = (building: string | null, zone: string | null) => USE[`${building}|${zone}`] ?? null;
 /** "A2-2, Cold End", or the zone alone. */
 export const zoneTitle = (building: string | null, zone: string) => [zone, zoneUse(building, zone)].filter(Boolean).join(", ");
@@ -58,11 +56,16 @@ const PLAN: Record<string, Record<string, Corners>> = {
 };
 /**
  * Site owner (02/01/2027), all at +9.0: the second bridge leads into the corridor of Y2, with the mould workshop on its left. The zones meet at that bridge on the plan, so on this level Y2 starts earlier. How long the workshop is, is an estimate.
+ * In F10 the IS machines are between the second and the third bridge, so A2 starts where the furnace ends. On the ground floor A1 goes on to the third bridge, as on the plan: MCC6 and MCC7 stand there.
  */
-const AT_LEVEL: Record<string, Corners> = { "UTB|Y1|9": [448.2, 443.9, 504.8, 500], "UTB|Y2|9": [448.2, 500, 504.8, 627] };
+const FURNACE_END = 572, COLD_END = PLAN.BRG!.B3![1];
+const AT_LEVEL: Record<string, Corners> = { ...Object.fromEntries([5.5, 9].flatMap((l) => ([["A1", 443.9, FURNACE_END], ["A2", FURNACE_END, 838.9], ["A2-1", FURNACE_END, COLD_END], ["A2-2", COLD_END, 838.9]] as const).map(([z, from, to]): [string, Corners] => [`F10|${z}|${l}`, [282.3, from, 425.2, to]]))),
+  "UTB|Y1|9": [448.2, 443.9, 504.8, 500], "UTB|Y2|9": [448.2, 500, 504.8, 627] };
 const B2 = PLAN.BRG!.B2!, B3 = PLAN.BRG!.B3!, /** The third bridge leads into the corridor of the Maintenance workshop, in Y3. */ CORRIDORS: Record<string, number> = { "UTB|Y2|9": (B2[1] + B2[3]) / 2, "UTB|Y3|9": (B3[1] + B3[3]) / 2 };
-/** Site owner (02/01/2027): all panels on the back wall of A1 are between the second and the third bridge. */
-const BACK: Record<string, [number, number]> = { "F10|A1": [B2[3], B3[1]] };
+/** Site owner (02/01/2027): all panels on the back wall of A1 on the ground floor are between the second and the third bridge. */
+const BACK: Record<string, [number, number]> = { "F10|A1|0": [B2[3], B3[1]] };
+/** Site owner: the furnace goes up to level +9 (29/12/2026). It is a rectangle along A1, and the second bridge is towards its end (02/01/2027). Where it starts and ends on the plan is an estimate. It is no equipment of its own in the documents. */
+const TOWERS: Record<string, { name: string; top: number; ends: [number, number] }> = { "F10|A1|0": { name: "Furnace", top: 9, ends: [458, FURNACE_END] } };
 export const towerAt = (building: string | null, zone: string | null, level: number): Tower | undefined => TOWERS[`${building}|${key(zone)}|${level}`];
 /** On the plan, but without equipment in the documents. */
 const LANDMARKS: [string, string, Corners][] = [["WH", "Automated warehouse", PLAN.AWH!.none!], ["FS2", "Filtration systems 2", [587.3, 332.6, 669.3, 443.3]], ["FS1", "Filtration systems 1", [281, 332.4, 362.9, 443.1]], ["CT2", "Cullet tower 2", [529.6, 366.9, 564.1, 443.9]], ["CT1", "Cullet tower 1", [388.7, 366.9, 423.2, 443.9]], ["CS2", "Cullet storage area 2", [597.4, 177.8, 664.1, 291.9]], ["CS1", "Cullet storage area 1", [287.9, 155.6, 355.2, 291.7]], ["UG", "Underground gallery", [543, 292, 551, 366.9]], ["UG", "Underground gallery", [402, 292, 410, 366.9]]];
@@ -92,7 +95,7 @@ export function siteLayout(map: SiteMap, alone?: string): Site {
     if (!plan) unplaced.push(b.name);
     const places = zones.map((zone) => { const at = plan?.[key(zone)]; if (at) return { zone, r: rect(at), known: true }; const r = { x: base.x, z: end - (aside.length + 0.5) * ZONE.depth, w: ZONE.width, d: ZONE.depth }; aside.push(r); return { zone, r, known: false }; });
     for (const { zone, r: ground } of places) for (const level of levels) {
-      const id = `${code}|${key(zone)}|${level}`, other = AT_LEVEL[id], r = other ? rect(other) : ground, from = (y: number) => pz(y) - r.z, t = TOWERS[id], run = BACK[`${code}|${key(zone)}`], way = CORRIDORS[id];
+      const id = `${code}|${key(zone)}|${level}`, other = AT_LEVEL[id], r = other ? rect(other) : ground, from = (y: number) => pz(y) - r.z, t = TOWERS[id], run = BACK[id], way = CORRIDORS[id];
       const cell: Cell = { id, building: code, name: b.name, zone, level, y: y(level), ...r, items: own.filter((e) => e.zone === zone && levelOf(e) === level), rooms: map.rooms.filter((m) => m.building === b.code && m.zone === zone && m.levelM === level), whole: hasParts(zone, b.zones), tower: t && { name: t.name, top: t.top, span: [from(t.ends[0]), from(t.ends[1])] }, ways: { ...(way !== undefined && { corridor: from(way) }), ...(run && { back: [from(run[0]), from(run[1])] }) } };
       if (!cell.whole || cell.items.length || cell.rooms.length) cells.push(cell);
     }
